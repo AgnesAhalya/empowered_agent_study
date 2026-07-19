@@ -14,7 +14,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 PROBLEMS_DIR = BASE_DIR / "problems"
 LOGS_DIR = BASE_DIR / "logs"
 SUBMISSIONS_DIR = BASE_DIR / "submissions"
+SELENIUM_RUNS_DIR = BASE_DIR / "selenium_runs"
 FRONTEND_DIR = BASE_DIR / "frontend"
 
 LOGS_DIR.mkdir(exist_ok=True)
 SUBMISSIONS_DIR.mkdir(exist_ok=True)
+SELENIUM_RUNS_DIR.mkdir(exist_ok=True)

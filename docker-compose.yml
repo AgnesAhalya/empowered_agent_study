@@ -8,3 +8,4 @@ services:
     volumes:
       - ./logs:/app/logs
       - ./submissions:/app/submissions
+      - ./selenium_runs:/app/selenium_runs

@@ -13,12 +13,8 @@
       <label for="participantId">Participant ID</label>
       <input id="participantId" value="pilot">
 
-      <label for="method">Assistant condition</label>
-      <select id="method">
-        <option value="normal_selector">Normal LLM selector</option>
-        <option value="empowered_selector">Empowered LLM selector</option>
-      </select>
-      <p class="hint-text">The model chooses: concept suggestion, code suggestion, or direct code.</p>
+      <input id="method" type="hidden" value="normal_selector">
+      <p id="studyPhaseText" class="hint-text">Helper condition assigned automatically.</p>
 
       <label for="problemSelect">Problem</label>
       <select id="problemSelect"></select>
@@ -56,15 +52,19 @@
 
           <div id="helperResponse" class="response-box"></div>
 
-          <div class="card-header small">
-            <span>Option Chosen</span>
+          <div class="div-hidden">
+            <div class="card-header small">
+              <span>Option Chosen</span>
+            </div>
+            <pre id="selectedOptionBox">No option chosen yet.</pre>
           </div>
-          <pre id="selectedOptionBox">No option chosen yet.</pre>
 
-          <div class="card-header small">
-            <span>Filtered Model Choice Counts</span>
+          <div class="div-hidden">
+            <div class="card-header small">
+              <span>Filtered Model Choice Counts</span>
+            </div>
+            <pre id="metricsBox"></pre>
           </div>
-          <pre id="metricsBox"></pre>
 
           <div class="card-header small">
             <span>Test Results</span>
@@ -80,7 +80,20 @@
     </main>
   </div>
 
+  <div id="surveyModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="surveyTitle">
+    <div class="modal-card">
+      <h2 id="surveyTitle">Survey required</h2>
+      <p id="surveyMessage"></p>
+      <a id="surveyLink" href="#" target="_blank" rel="noopener noreferrer">Open survey</a>
+      <label class="survey-check">
+        <input id="surveyConfirm" type="checkbox">
+        I have completed the survey.
+      </label>
+      <button id="surveyContinueBtn" type="button" disabled>Continue</button>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
-  <script src="/frontend/app.js?v=20260629_summary"></script>
+  <script src="/frontend/app.js?v=20260719_forced_run_condition"></script>
 </body>
 </html>

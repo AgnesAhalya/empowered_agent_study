@@ -1,0 +1,379 @@
+"""
+LLM participant for the Soft-Empower Selenium experiment.
+
+This creates a second LLM that acts like a human participant. It reads the web
+page state and chooses one of: edit code, ask helper, run tests, finish.
+Raw LLM request/response files are saved separately for auditing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+import requests
+from dotenv import load_dotenv
+
+
+VALID_ACTIONS = {"edit_code", "ask_helper", "run_tests", "next_problem", "finish"}
+
+
+SYSTEM_PROMPT = """
+You are acting as a realistic human student participant in a Python coding study.
+
+You have basic programming knowledge, but you are not an expert competitive programmer.
+Behave like a student using a coding-study interface:
+- Try to solve the task yourself when the next step is clear.
+- If tests fail, the runner will ask the helper before another fix.
+- After asking helper, use the helper suggestion to improve the code.
+- After editing code, run tests before making more large edits.
+- Do not skip to the next problem until tests pass.
+
+Return only valid JSON. Do not include Markdown.
+""".strip()
+
+
+@dataclass
+class HumanAgentConfig:
+    api_key: str
+    model: str
+    temperature: float = 0.2
+    max_tokens: int = 1200
+    endpoint: str = "https://openrouter.ai/api/v1/chat/completions"
+    decision_attempts: int = 3
+
+
+def tests_failed(test_results: Any) -> bool:
+    """
+    Return True if the current page test result clearly indicates failure.
+
+    Handles dict, list, and string-style test result formats.
+    """
+    if not test_results:
+        return False
+
+    if isinstance(test_results, dict):
+        if test_results.get("passed") is False:
+            return True
+
+        if test_results.get("success") is False:
+            return True
+
+        if test_results.get("ok") is False:
+            return True
+
+        failed_count = test_results.get("failed") or test_results.get("failures")
+        if isinstance(failed_count, int) and failed_count > 0:
+            return True
+
+        tests = test_results.get("tests")
+        if isinstance(tests, list):
+            for test in tests:
+                if isinstance(test, dict) and test.get("passed") is False:
+                    return True
+
+    if isinstance(test_results, list):
+        for item in test_results:
+            if tests_failed(item):
+                return True
+
+    text = json.dumps(test_results, ensure_ascii=False).lower()
+
+    failure_words = [
+        '"passed": false',
+        '"success": false',
+        '"ok": false',
+        "failed",
+        "failure",
+        "assertionerror",
+        "wrong answer",
+        "expected",
+        "traceback",
+        "error",
+    ]
+
+    return any(word in text for word in failure_words)
+
+
+class LLMHumanAgent:
+    def __init__(self, config: HumanAgentConfig):
+        self.config = config
+
+    @classmethod
+    def from_env(
+        cls,
+        env_path: str = ".env",
+        decision_attempts: int = 3,
+    ) -> "LLMHumanAgent":
+        load_dotenv(env_path)
+
+        api_key = (
+            os.getenv("HUMAN_OPENROUTER_API_KEY")
+            or os.getenv("OPENROUTER_API_KEY")
+            or ""
+        ).strip()
+
+        if not api_key:
+            raise RuntimeError(
+                "Missing API key. Set HUMAN_OPENROUTER_API_KEY or OPENROUTER_API_KEY in .env."
+            )
+
+        model = (
+            os.getenv("HUMAN_LLM_MODEL")
+            or os.getenv("OPENROUTER_MODEL")
+            or "google/gemma-3-4b-it"
+        ).strip()
+
+        return cls(
+            HumanAgentConfig(
+                api_key=api_key,
+                model=model,
+                decision_attempts=max(1, decision_attempts),
+            )
+        )
+
+    def decide(self, state: Dict[str, Any], history: List[Dict[str, Any]]) -> Dict[str, str]:
+        last_action = history[-1].get("action") if history else None
+
+        # Deterministic decisions do not need an LLM call or retry.
+        if last_action == "edit_code":
+            return {
+                "action": "run_tests",
+                "code": "",
+                "reason": "Code was edited, so now I should run tests.",
+                "raw_response": "forced_run_tests_after_edit",
+                "decision_attempt": 0,
+            }
+
+        if tests_failed(state.get("test_results")) and last_action != "ask_helper":
+            return {
+                "action": "ask_helper",
+                "code": "",
+                "reason": "The tests failed, so I should ask the helper for guidance before trying another fix.",
+                "raw_response": "forced_ask_helper_after_failed_tests",
+                "decision_attempt": 0,
+            }
+
+        user_message = self._build_user_message(state, history)
+        last_error = ""
+        last_raw_text = ""
+
+        for attempt in range(1, self.config.decision_attempts + 1):
+            messages = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_message},
+            ]
+
+            if last_error:
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": last_raw_text},
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your previous response could not be parsed. "
+                                f"Error: {last_error}. Return exactly one valid JSON "
+                                "object using the required action, code, and reason fields. "
+                                "Do not use Markdown or add any text outside the JSON."
+                            ),
+                        },
+                    ]
+                )
+
+            payload = {
+                "model": self.config.model,
+                "messages": messages,
+                "temperature": self.config.temperature,
+                "max_tokens": self.config.max_tokens,
+                "response_format": {"type": "json_object"},
+            }
+
+            try:
+                response = requests.post(
+                    self.config.endpoint,
+                    headers={
+                        "Authorization": f"Bearer {self.config.api_key}",
+                        "Content-Type": "application/json",
+                        "HTTP-Referer": "http://localhost:8000",
+                        "X-OpenRouter-Title": "Soft Empower LLM Human Selenium Runner",
+                    },
+                    json=payload,
+                    timeout=90,
+                )
+
+                if response.status_code != 200:
+                    error = RuntimeError(
+                        f"OpenRouter error {response.status_code}: {response.text}"
+                    )
+                    if response.status_code < 500 and response.status_code != 429:
+                        raise PermissionError(str(error))
+                    raise RuntimeError(str(error))
+
+                data = response.json()
+                message = data.get("choices", [{}])[0].get("message", {})
+                raw_text = message.get("content")
+
+                if isinstance(raw_text, list):
+                    raw_text = "".join(
+                        part.get("text", "") if isinstance(part, dict) else str(part)
+                        for part in raw_text
+                    )
+
+                if not raw_text or not str(raw_text).strip():
+                    raise ValueError("The LLM returned empty content instead of JSON.")
+
+                last_raw_text = str(raw_text)
+                decision = self._parse_decision(last_raw_text)
+                decision["raw_response"] = last_raw_text
+                decision["decision_attempt"] = attempt
+                return decision
+            except (
+                ValueError,
+                RuntimeError,
+                requests.RequestException,
+                json.JSONDecodeError,
+            ) as exc:
+                last_error = str(exc)
+                if attempt >= self.config.decision_attempts:
+                    break
+                time.sleep(min(2 ** (attempt - 1), 4))
+
+        raise RuntimeError(
+            "Could not obtain a valid LLM decision after "
+            f"{self.config.decision_attempts} attempts. Last error: {last_error}"
+        )
+
+    def _build_user_message(
+        self,
+        state: Dict[str, Any],
+        history: List[Dict[str, Any]],
+    ) -> str:
+        compact_history = history[-6:]
+        helper_response = state.get("helper_response") or ""
+        test_results = state.get("test_results")
+
+        return f"""
+Current web page state:
+{json.dumps(state, indent=2, ensure_ascii=False)}
+
+Recent action history:
+{json.dumps(compact_history, indent=2, ensure_ascii=False)}
+
+Helper suggestion currently shown on the page:
+{helper_response}
+
+Current test results:
+{json.dumps(test_results, indent=2, ensure_ascii=False)}
+
+Choose the next action.
+
+Valid actions:
+- edit_code: replace the editor with full updated Python code.
+- ask_helper: ask the study helper for guidance.
+- run_tests: run the tests on the current code.
+- finish: finish only when tests already passed or you are ready to submit.
+- next_problem: do not use this unless tests passed.
+
+Decision rules:
+1. If tests already passed, choose finish.
+2. If code was just edited, choose run_tests.
+3. If tests failed, ask_helper will be forced by the runner.
+4. After ask_helper, use the helper_response to edit the code.
+5. Do not run tests again after a failed test until you have either asked helper or edited the code using the helper.
+6. If helper_response is available, use it to guide your next edit.
+7. If editing code, return the complete code that should be in the editor.
+8. Return only valid JSON.
+
+Required JSON format:
+{{
+  "action": "edit_code | ask_helper | run_tests | finish | next_problem",
+  "code": "full code only when action is edit_code, otherwise empty string",
+  "reason": "brief reason"
+}}
+""".strip()
+
+    def _parse_decision(self, raw_text: str) -> Dict[str, str]:
+        text = self._strip_code_fences(raw_text)
+        parsed = self._extract_json(text)
+
+        if not isinstance(parsed, dict):
+            raise ValueError(f"Could not parse LLM decision as JSON: {raw_text}")
+
+        action = str(parsed.get("action", "")).strip().lower()
+        code = str(parsed.get("code", "") or "")
+        reason = str(parsed.get("reason", "") or "")
+
+        if action not in VALID_ACTIONS:
+            raise ValueError(f"Invalid action from LLM: {action}. Raw response: {raw_text}")
+
+        if action == "edit_code" and not code.strip():
+            raise ValueError(f"edit_code action returned empty code. Raw response: {raw_text}")
+
+        if action != "edit_code":
+            code = ""
+
+        return {
+            "action": action,
+            "code": code,
+            "reason": reason,
+        }
+
+    @staticmethod
+    def _strip_code_fences(text: str) -> str:
+        cleaned = str(text).strip()
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"```$", "", cleaned).strip()
+        return cleaned
+
+    @staticmethod
+    def _extract_json(text: str) -> Optional[Dict[str, Any]]:
+        try:
+            parsed = json.loads(text)
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            pass
+
+        start = text.find("{")
+
+        while start != -1:
+            depth = 0
+            in_string = False
+            escape = False
+
+            for index in range(start, len(text)):
+                char = text[index]
+
+                if escape:
+                    escape = False
+                    continue
+
+                if char == "\\":
+                    escape = True
+                    continue
+
+                if char == '"':
+                    in_string = not in_string
+                    continue
+
+                if in_string:
+                    continue
+
+                if char == "{":
+                    depth += 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        candidate = text[start : index + 1]
+                        try:
+                            parsed = json.loads(candidate)
+                            return parsed if isinstance(parsed, dict) else None
+                        except json.JSONDecodeError:
+                            break
+
+            start = text.find("{", start + 1)
+
+        return None

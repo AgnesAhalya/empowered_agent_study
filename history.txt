@@ -1,0 +1,26 @@
+docker compose build
+docker compose up
+
+http://localhost:8000/study
+
+source .venv-selenium/bin/activate
+python -m pip install -r selenium_human/requirements-selenium.txt
+
+
+docker run --rm -it \
+  --memory=6g \
+  -v "$PWD/app/scripts:/work/app/scripts:ro" \
+  -v "$PWD/problems:/work/problems" \
+  -v "$PWD/frontend:/work/frontend" \
+  -w /work \
+  python:3.11-slim \
+  bash -lc '
+    pip install --no-cache-dir datasets==3.6.0 "huggingface_hub[hf_xet]>=0.23.0" &&
+    python app/scripts/build_study_dataset.py \
+      --count 8 \
+      --seed 42 \
+      --split test \
+      --stream-limit 50 \
+      --clear-old-lcb \
+      --patch-app-js
+  '

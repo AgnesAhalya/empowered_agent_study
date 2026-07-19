@@ -1,12 +1,25 @@
 import json
+import re
+import time
 
 from fastapi import APIRouter, HTTPException
 
 from app.assistants.openrouter_client import METHOD_CONFIG, call_openrouter
-from app.config import OPENROUTER_MODEL, PROBLEMS_DIR, SUBMISSIONS_DIR
-from app.core.logger import log_completion, log_submission, option_usage_summary, study_summary
+from app.config import OPENROUTER_MODEL, PROBLEMS_DIR, SELENIUM_RUNS_DIR, SUBMISSIONS_DIR
+from app.core.logger import (
+    log_completion,
+    log_experiment_event,
+    log_submission,
+    option_usage_summary,
+    study_summary,
+)
 from app.core.metrics import compute_completion_metrics
-from app.models.schemas import CompletionRequest, CompletionResponse, SubmissionRequest
+from app.models.schemas import (
+    CompletionRequest,
+    CompletionResponse,
+    ExperimentEventRequest,
+    SubmissionRequest,
+)
 from app.runners.runner import run_function_tests
 
 
@@ -143,6 +156,7 @@ def get_problem(problem_id: str):
 
 @router.post("/complete", response_model=CompletionResponse)
 def complete(req: CompletionRequest):
+    request_started = time.perf_counter()
     problem_description = ""
 
     if req.problem_id:
@@ -172,6 +186,30 @@ def complete(req: CompletionRequest):
         selected_option=selected_option,
         raw_response=raw_response,
     )
+
+    if req.session_id:
+        log_experiment_event(
+            ExperimentEventRequest(
+                event_type="helper_response",
+                participant_id=req.participant_id or "pilot",
+                session_id=req.session_id,
+                problem_id=req.problem_id,
+                method=req.method,
+                phase=req.phase,
+                task_position=req.task_position,
+                client_timestamp_ms=req.client_timestamp_ms,
+                task_elapsed_ms=req.task_elapsed_ms,
+                selected_option=selected_option,
+                code=req.prefix,
+                metadata={"code_state": "before_assistance"},
+            ),
+            server_data={
+                "suggestion": suggestion,
+                "suggestion_length": metrics["suggestion_length"],
+                "raw_response": raw_response,
+                "latency_ms": round((time.perf_counter() - request_started) * 1000),
+            },
+        )
 
     usage = option_usage_summary(
         participant_id=req.participant_id,
@@ -205,12 +243,53 @@ def submit(req: SubmissionRequest):
 
     result = run_function_tests(req.code, problem)
 
-    submission_path = SUBMISSIONS_DIR / (
-        f"{req.participant_id}_{req.problem_id}_{req.method}.py"
+    submission_dir = SUBMISSIONS_DIR
+    if req.run_id:
+        safe_run_id = re.sub(r"[^a-zA-Z0-9_.-]+", "_", req.run_id).strip("._")
+        if not safe_run_id:
+            raise HTTPException(status_code=400, detail="Invalid run ID")
+        submission_dir = SELENIUM_RUNS_DIR / safe_run_id / "submissions"
+        submission_dir.mkdir(parents=True, exist_ok=True)
+
+    position_prefix = (
+        f"{req.task_position:02d}_"
+        if req.run_id and req.task_position is not None
+        else ""
     )
+    submission_name = re.sub(
+        r"[^a-zA-Z0-9_.-]+",
+        "_",
+        f"{position_prefix}{req.participant_id}_{req.problem_id}_{req.method}.py",
+    )
+    submission_path = submission_dir / submission_name
 
     submission_path.write_text(req.code, encoding="utf-8")
 
     log_submission(req, result["passed"])
 
+    if req.session_id:
+        log_experiment_event(
+            ExperimentEventRequest(
+                event_type="test_completed",
+                participant_id=req.participant_id,
+                session_id=req.session_id,
+                problem_id=req.problem_id,
+                method=req.method,
+                phase=req.phase,
+                task_position=req.task_position,
+                client_timestamp_ms=req.client_timestamp_ms,
+                task_elapsed_ms=req.task_elapsed_ms,
+                selected_option=req.selected_option,
+                code=req.code,
+                metadata={"code_state": "submitted"},
+            ),
+            server_data=result,
+        )
+
     return result
+
+
+@router.post("/events")
+def record_event(event: ExperimentEventRequest):
+    event_id = log_experiment_event(event)
+    return {"recorded": True, "event_id": event_id}

@@ -31,15 +31,6 @@ METHOD_CONFIG = {
         "prompt": EMPOWERED_SELECTOR_PROMPT,
         "max_tokens": 900,
     },
-    # Old method names kept so older frontend choices still work.
-    "normal_openrouter": {
-        "prompt": NORMAL_PROMPT,
-        "max_tokens": 900,
-    },
-    "soft_empower_openrouter": {
-        "prompt": SOFT_EMPOWER_PROMPT,
-        "max_tokens": 900,
-    },
 }
 
 

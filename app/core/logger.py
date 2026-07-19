@@ -2,13 +2,15 @@ import csv
 import json
 import re
 import time
+import threading
+import uuid
 from datetime import datetime
 from collections import Counter
 from pathlib import Path
 from typing import Optional
 
 from app.config import LOGS_DIR, OPENROUTER_MODEL
-from app.models.schemas import CompletionRequest, SubmissionRequest
+from app.models.schemas import CompletionRequest, ExperimentEventRequest, SubmissionRequest
 
 
 COMPLETION_FIELDS = [
@@ -43,6 +45,48 @@ OPTION_ORDER = [
 
 
 HEADERLESS_COMPLETION_FIELDS = COMPLETION_FIELDS
+EVENT_LOG_LOCK = threading.Lock()
+
+
+def log_experiment_event(
+    event: ExperimentEventRequest,
+    *,
+    server_data: Optional[dict] = None,
+) -> str:
+    """Append one reconstructable experiment event without changing legacy CSVs."""
+    event_id = str(uuid.uuid4())
+    now = time.time()
+    payload = {
+        "schema_version": 1,
+        "event_id": event_id,
+        "event_type": event.event_type,
+        "server_timestamp": now,
+        "server_timestamp_iso": datetime.fromtimestamp(now).astimezone().isoformat(),
+        "client_timestamp_ms": event.client_timestamp_ms,
+        "participant_id": event.participant_id,
+        "session_id": event.session_id,
+        "problem_id": event.problem_id,
+        "method": event.method,
+        "phase": event.phase,
+        "task_position": event.task_position,
+        "task_elapsed_ms": event.task_elapsed_ms,
+        "selected_option": canonical_option(event.selected_option),
+        "code": event.code,
+        "code_length": (
+            event.code_length
+            if event.code_length is not None
+            else len(event.code or "")
+        ),
+        "model": OPENROUTER_MODEL,
+        "metadata": event.metadata,
+        "server_data": server_data or {},
+    }
+    path = LOGS_DIR / "experiment_events.jsonl"
+    line = json.dumps(payload, ensure_ascii=False, default=str) + "\n"
+    with EVENT_LOG_LOCK:
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+    return event_id
 
 
 def canonical_option(value: Optional[object]) -> Optional[str]:

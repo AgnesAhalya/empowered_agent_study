@@ -201,3 +201,67 @@ pre {
   min-height: 180px;
   max-height: 320px;
 }
+
+button:disabled,
+button:disabled:hover,
+select:disabled,
+input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(1, 4, 9, 0.82);
+  padding: 24px;
+}
+
+.modal-overlay.hidden {
+  display: none;
+}
+
+.modal-card {
+  width: min(520px, 100%);
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+
+.modal-card h2 {
+  margin: 0 0 12px;
+}
+
+.modal-card p {
+  color: #c9d1d9;
+  line-height: 1.45;
+}
+
+#surveyLink {
+  display: block;
+  margin: 14px 0;
+  color: #58a6ff;
+  word-break: break-all;
+}
+
+.survey-check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 18px 0;
+  color: #e6edf3;
+}
+
+.survey-check input {
+  width: auto;
+}
+
+.div-hidden {
+  /* display: none; */
+}
