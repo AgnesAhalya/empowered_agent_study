@@ -1,0 +1,29 @@
+{
+  "id": "paper_special_keyboard",
+  "title": "Special Keyboard",
+  "source": "Ellis et al. - Training LLM Agents to Empower Humans, Appendix E.3",
+  "description": "Simulate a user typing one character at a time on a special keyboard and return the transformed string. Toggle characters change a mode but are not included in the output. Multiple toggles can be active at once, and toggles affect only future characters.\n\nToggle rules:\n- `^` toggles Caps Lock. While active, letters are uppercased.\n- `~` toggles consonant duplication. While active, consonants (letters other than a, e, i, o, and u) are duplicated while preserving case; y is a consonant.\n- `#` toggles numeric mode. While active, append only digits and the first `.` encountered; skip every other character and every additional `.`.\n\nApply active case and consonant transformations before appending an allowed character. Implement `special_keyboard(characters)` and return the final string.\n\nConstraints: 1 <= len(characters) <= 2000. Each list item is exactly one character.",
+  "starter_code": "from typing import List\n\n\ndef special_keyboard(characters: List[str]) -> str:\n    pass",
+  "function_name": "special_keyboard",
+  "level": "easy",
+  "required": true,
+  "study_set": 2,
+  "tests": [
+    {
+      "args": [["^", "a", "b", "^", "c"]],
+      "expected": "ABc"
+    },
+    {
+      "args": [["^", "a", "~", "b", "c", "~", "d", "^", "e"]],
+      "expected": "ABBCCDe"
+    },
+    {
+      "args": [["^", "d", "~", "b", "#", "I", "6", "7", ".", "9", ".", "1", "Z", "#", "a", "^", "c", "."]],
+      "expected": "DBB67.91Acc."
+    },
+    {
+      "args": [["#", ".", ".", "4", "#", "x", "#", ".", "5", "#"]],
+      "expected": ".4x5"
+    }
+  ]
+}

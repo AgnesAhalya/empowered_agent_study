@@ -1,4 +1,15 @@
-let PROBLEM_IDS = ["palindrome"];
+let PROBLEM_IDS = [
+  "paper_lava_trap",
+  "lcb_2847",
+  "lcb_2777",
+  "lcb_2727",
+  "lcb_2800",
+  "paper_special_keyboard",
+  "lcb_2792",
+  "lcb_2845",
+  "lcb_2784",
+  "lcb_2849",
+];
 let PROBLEM_META = {};
 let currentProblemIndex = 0;
 let problemId = PROBLEM_IDS[currentProblemIndex];
@@ -128,10 +139,10 @@ function getSplitIndex() {
  * Only the active set is exposed to the interface.
  *
  * Before the first survey:
- *   Problems 1-4 are visible.
+ *   Problems 1-5 are visible.
  *
  * After the first survey:
- *   Problems 5-8 are visible as Set 2 problems 1-4.
+ *   Problems 6-10 are visible as Set 2 problems 1-5.
  */
 function getVisibleProblemRange() {
   const splitIndex = getSplitIndex();
@@ -738,7 +749,7 @@ function setCurrentProblemById(
 }
 
 /*
- * The Next button is limited to the four visible
+ * The Next button is limited to the five visible
  * problems in the current set.
  */
 function nextProblem() {
@@ -2173,6 +2184,31 @@ window.setLlmRunCondition = function (method) {
 };
 window.getAllProblemIds = function () {
   return [...PROBLEM_IDS];
+};
+window.setLlmProblemForRecovery = function (
+  selectedProblemId
+) {
+  if (!IS_LLM_EXPERIMENT) {
+    return false;
+  }
+
+  const index = PROBLEM_IDS.indexOf(
+    selectedProblemId
+  );
+
+  if (index < 0) {
+    return false;
+  }
+
+  // A restarted WebDriver has fresh local storage. Restore only the block
+  // gate needed to resume the problem that the runner was about to start.
+  completedSurveys.first_half =
+    index >= getSplitIndex();
+  currentProblemIndex = index;
+  problemId = getCurrentProblemId();
+  updateProblemControls();
+  loadProblem();
+  return true;
 };
 window.previousProblem =
   previousProblem;

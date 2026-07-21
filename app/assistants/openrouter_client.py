@@ -237,7 +237,6 @@ Remember: content must not be None, null, undefined, or empty.
                     "content": user_message,
                 },
             ],
-            "temperature": 0.2,
             "max_tokens": max_tokens,
         },
         timeout=60,

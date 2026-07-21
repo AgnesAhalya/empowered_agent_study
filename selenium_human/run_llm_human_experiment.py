@@ -5,6 +5,7 @@ import json
 import random
 import re
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -16,6 +17,44 @@ from llm_human_agent import LLMHumanAgent
 
 OPTION_KEYS = ["concept_suggestion", "code_suggestion", "direct_code"]
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_PROBLEM_COUNT = 10
+PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
+
+
+def is_browser_disconnect(exc: Exception) -> bool:
+    """Return True for Selenium errors caused by a closed Chrome session."""
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "invalid session id",
+            "session deleted as the browser has closed",
+            "not connected to devtools",
+            "disconnected: not connected",
+            "chrome not reachable",
+        )
+    )
+
+
+def is_recoverable_problem_error(exc: Exception) -> bool:
+    """Identify bounded-retry errors that do not invalidate study data."""
+    if is_browser_disconnect(exc):
+        return True
+
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "could not select problem",
+            "target option not found",
+            "problem recovery failed",
+            "could not apply assistant condition",
+            "condition assignment mismatch",
+            "could not obtain a valid llm decision",
+            "timed out",
+            "timeout",
+        )
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,7 +66,7 @@ def parse_args() -> argparse.Namespace:
         "--runs",
         type=int,
         default=1,
-        help="Number of independent eight-problem runs (default: 1).",
+        help="Number of independent ten-problem runs (default: 1).",
     )
 
     parser.add_argument(
@@ -45,6 +84,15 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=3,
         help="Maximum total attempts to obtain one valid LLM JSON decision (default: 3).",
+    )
+    parser.add_argument(
+        "--problem-retries",
+        type=int,
+        default=1,
+        help=(
+            "Retries for recoverable browser-state or exhausted LLM-decision "
+            "errors per problem (default: 1)."
+        ),
     )
     parser.add_argument(
         "--duration-minutes",
@@ -414,11 +462,14 @@ def run_single_experiment(
     active_run_dir = out_dir / active_folder_name
     active_run_dir.mkdir(parents=True, exist_ok=False)
     jsonl_path = active_run_dir / "result.jsonl"
+    agent.set_raw_log_dir(active_run_dir / "llm_raw_runs")
 
     study_url = with_llm_study_mode(args.url, active_folder_name, block_order)
     ui: Optional[StudyBrowser] = None
     summaries: List[Dict[str, Any]] = []
     final_run_dir: Optional[Path] = None
+    browser_restarts = 0
+    problem_retries_used = 0
     run_started_monotonic = time.monotonic()
     deadline = (
         run_started_monotonic + (args.duration_minutes * 60)
@@ -436,7 +487,8 @@ def run_single_experiment(
     try:
         print(
             f"\nRun {run_number}/{total_runs}: {block_order} "
-            f"(1-4={set_1_method}, 5-8={set_2_method})"
+            f"(1-{PROBLEMS_PER_SET}={set_1_method}, "
+            f"{PROBLEMS_PER_SET + 1}-{EXPECTED_PROBLEM_COUNT}={set_2_method})"
         )
         ui = StudyBrowser(study_url, browser=args.browser, headless=args.headless)
         ui.open()
@@ -452,9 +504,10 @@ def run_single_experiment(
 
         available = ui.get_problem_ids()
         problem_ids = choose_problem_ids(args.problems, available)
-        if len(problem_ids) != 8:
+        if len(problem_ids) != EXPECTED_PROBLEM_COUNT:
             raise ValueError(
-                f"The protocol requires exactly 8 problems; found {len(problem_ids)}."
+                "The protocol requires exactly "
+                f"{EXPECTED_PROBLEM_COUNT} problems; found {len(problem_ids)}."
             )
 
         run_header = {
@@ -470,13 +523,14 @@ def run_single_experiment(
             "set_2_method": set_2_method,
             "started_at": now_iso(),
             "selected_problem_ids": problem_ids,
-            "problem_count": 8,
+            "problem_count": EXPECTED_PROBLEM_COUNT,
             "assistant_model": initial_state.get("assistant_model"),
             "simulated_programmer_model": agent.config.model,
-            "simulated_programmer_temperature": agent.config.temperature,
             "simulated_programmer_max_tokens": agent.config.max_tokens,
+            "simulated_programmer_raw_logs": "llm_raw_runs",
             "max_steps_per_problem": args.max_steps,
             "decision_attempts": args.decision_attempts,
+            "problem_retries": args.problem_retries,
             "duration_minutes": args.duration_minutes,
             "study_mode": "llm",
         }
@@ -488,20 +542,67 @@ def run_single_experiment(
                 break
 
             expected_method = (
-                set_1_method if problem_index <= 4 else set_2_method
+                set_1_method
+                if problem_index <= PROBLEMS_PER_SET
+                else set_2_method
             )
-            ui.set_condition(expected_method)
-            summary = run_problem(
-                ui=ui,
-                agent=agent,
-                participant_id=participant_id,
-                problem_id=problem_id,
-                problem_index=problem_index,
-                total_problems=8,
-                max_steps=args.max_steps,
-                reset=True,
-                deadline=deadline,
-            )
+            problem_attempt = 0
+
+            while True:
+                try:
+                    ui.set_condition(expected_method)
+                    summary = run_problem(
+                        ui=ui,
+                        agent=agent,
+                        participant_id=participant_id,
+                        problem_id=problem_id,
+                        problem_index=problem_index,
+                        total_problems=EXPECTED_PROBLEM_COUNT,
+                        max_steps=args.max_steps,
+                        reset=True,
+                        deadline=deadline,
+                    )
+
+                    if summary.get("method") != expected_method:
+                        raise RuntimeError(
+                            f"Problem {problem_index} used "
+                            f"{summary.get('method')}; expected "
+                            f"{expected_method}. Condition assignment mismatch."
+                        )
+                    break
+                except Exception as exc:
+                    if (
+                        not is_recoverable_problem_error(exc)
+                        or problem_attempt >= args.problem_retries
+                    ):
+                        raise
+
+                    problem_attempt += 1
+                    problem_retries_used += 1
+                    print(
+                        f"Recoverable error on problem {problem_index} "
+                        f"({problem_id}); retry "
+                        f"{problem_attempt}/{args.problem_retries}: {exc}"
+                    )
+
+                    if (
+                        is_browser_disconnect(exc)
+                        or "select problem" in str(exc).lower()
+                    ):
+                        browser_restarts += 1
+                        try:
+                            ui.close()
+                        except Exception:
+                            pass
+
+                        ui = StudyBrowser(
+                            study_url,
+                            browser=args.browser,
+                            headless=args.headless,
+                        )
+                        ui.open()
+                        ui.configure(participant_id)
+
             summary.update(
                 event="problem",
                 run_number=run_number,
@@ -509,13 +610,9 @@ def run_single_experiment(
             )
             summaries.append(summary)
             write_jsonl(jsonl_path, summary)
-            if summary.get("method") != expected_method:
-                raise RuntimeError(
-                    f"Problem {problem_index} used {summary.get('method')}; "
-                    f"expected {expected_method}."
-                )
             print(
-                f"{problem_index}/8 {problem_id} [{summary.get('method')}]: "
+                f"{problem_index}/{EXPECTED_PROBLEM_COUNT} {problem_id} "
+                f"[{summary.get('method')}]: "
                 f"passed={summary.get('passed')}"
             )
 
@@ -524,7 +621,9 @@ def run_single_experiment(
             add_option_counts(overall_option_counts, summary.get("option_counts") or {})
 
         end_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        final_run_dir = out_dir / (
+        success_dir = out_dir / "success"
+        success_dir.mkdir(parents=True, exist_ok=True)
+        final_run_dir = success_dir / (
             f"{participant_id}_{start_stamp}_to_{end_stamp}"
         )
         run_result = {
@@ -539,7 +638,11 @@ def run_single_experiment(
             "finished_at": now_iso(),
             "attempted_problems": len(summaries),
             "passed_problems": sum(1 for item in summaries if item.get("passed")),
-            "all_eight_attempted": len(summaries) == 8,
+            "all_problems_attempted": (
+                len(summaries) == EXPECTED_PROBLEM_COUNT
+            ),
+            "browser_restarts": browser_restarts,
+            "problem_retries_used": problem_retries_used,
             "problem_ids": problem_ids,
             "overall_option_counts": overall_option_counts,
             "condition_results": summarize_conditions(summaries),
@@ -553,9 +656,12 @@ def run_single_experiment(
         return run_result
     except Exception as exc:
         end_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        final_run_dir = out_dir / (
-            f"{participant_id}_{start_stamp}_to_{end_stamp}"
+        failed_dir = out_dir / "failed"
+        failed_dir.mkdir(parents=True, exist_ok=True)
+        final_run_dir = failed_dir / (
+            f"{participant_id}_{start_stamp}_to_{end_stamp}_failed"
         )
+        failure_traceback = traceback.format_exc()
         write_jsonl(
             jsonl_path,
             {
@@ -566,7 +672,12 @@ def run_single_experiment(
                 "block_order": block_order,
                 "finished_at": now_iso(),
                 "error": str(exc),
+                "exception_type": type(exc).__name__,
+                "traceback": failure_traceback,
                 "completed_problems": len(summaries),
+                "browser_restarts": browser_restarts,
+                "problem_retries_used": problem_retries_used,
+                "simulated_programmer_raw_logs": "llm_raw_runs",
                 "run_folder": str(final_run_dir),
             },
         )
@@ -593,6 +704,8 @@ def main() -> None:
         raise ValueError("--runs must be at least 1")
     if args.decision_attempts < 1:
         raise ValueError("--decision-attempts must be at least 1")
+    if args.problem_retries < 0:
+        raise ValueError("--problem-retries cannot be negative")
     if args.duration_minutes < 0:
         raise ValueError("--duration-minutes cannot be negative")
 

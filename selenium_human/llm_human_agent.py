@@ -13,21 +13,20 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
 from dotenv import load_dotenv
 
 
-VALID_ACTIONS = {"edit_code", "ask_helper", "run_tests", "next_problem", "finish"}
+VALID_ACTIONS = { "ask_helper","edit_code", "run_tests", "next_problem", "finish"}
 
 
 SYSTEM_PROMPT = """
 You are acting as a realistic human student participant in a Python coding study.
-
-You have basic programming knowledge, but you are not an expert competitive programmer.
-Behave like a student using a coding-study interface:
-- Try to solve the task yourself when the next step is clear.
+- Try to solve the task yourself.
 - If tests fail, the runner will ask the helper before another fix.
 - After asking helper, use the helper suggestion to improve the code.
 - After editing code, run tests before making more large edits.
@@ -41,7 +40,6 @@ Return only valid JSON. Do not include Markdown.
 class HumanAgentConfig:
     api_key: str
     model: str
-    temperature: float = 0.2
     max_tokens: int = 1200
     endpoint: str = "https://openrouter.ai/api/v1/chat/completions"
     decision_attempts: int = 3
@@ -102,6 +100,60 @@ def tests_failed(test_results: Any) -> bool:
 class LLMHumanAgent:
     def __init__(self, config: HumanAgentConfig):
         self.config = config
+        self.raw_log_dir: Optional[Path] = None
+        self.raw_call_number = 0
+
+    def set_raw_log_dir(self, raw_log_dir: Path) -> None:
+        """Select and reset the per-run directory for raw LLM API audits."""
+        self.raw_log_dir = Path(raw_log_dir)
+        self.raw_log_dir.mkdir(parents=True, exist_ok=True)
+        self.raw_call_number = 0
+
+    @staticmethod
+    def _safe_filename_part(value: Any) -> str:
+        text = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(value or "unknown")).strip("._")
+        return text or "unknown"
+
+    def _write_raw_call(
+        self,
+        *,
+        state: Dict[str, Any],
+        attempt: int,
+        payload: Dict[str, Any],
+        started_at: str,
+        finished_at: str,
+        status_code: Optional[int],
+        response_body: str,
+        response_json: Optional[Dict[str, Any]],
+        parsed_decision: Optional[Dict[str, Any]],
+        error: str,
+    ) -> None:
+        if self.raw_log_dir is None:
+            return
+
+        self.raw_call_number += 1
+        problem_id = self._safe_filename_part(state.get("problem_id"))
+        filename = f"{self.raw_call_number:04d}_{problem_id}_attempt_{attempt:02d}.json"
+        record = {
+            "event": "simulated_programmer_llm_call",
+            "call_number": self.raw_call_number,
+            "problem_id": state.get("problem_id"),
+            "problem_title": state.get("problem_title"),
+            "condition": state.get("method"),
+            "decision_attempt": attempt,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "endpoint": self.config.endpoint,
+            "model": self.config.model,
+            "request": payload,
+            "http_status": status_code,
+            "raw_response_body": response_body,
+            "response_json": response_json,
+            "parsed_decision": parsed_decision,
+            "error": error,
+        }
+        path = self.raw_log_dir / filename
+        path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     @classmethod
     def from_env(
@@ -187,11 +239,15 @@ class LLMHumanAgent:
             payload = {
                 "model": self.config.model,
                 "messages": messages,
-                "temperature": self.config.temperature,
                 "max_tokens": self.config.max_tokens,
                 "response_format": {"type": "json_object"},
             }
 
+            call_started_at = datetime.now().isoformat(timespec="milliseconds")
+            status_code: Optional[int] = None
+            response_body = ""
+            response_data: Optional[Dict[str, Any]] = None
+            parsed_decision: Optional[Dict[str, Any]] = None
             try:
                 response = requests.post(
                     self.config.endpoint,
@@ -204,6 +260,8 @@ class LLMHumanAgent:
                     json=payload,
                     timeout=90,
                 )
+                status_code = response.status_code
+                response_body = response.text
 
                 if response.status_code != 200:
                     error = RuntimeError(
@@ -214,6 +272,7 @@ class LLMHumanAgent:
                     raise RuntimeError(str(error))
 
                 data = response.json()
+                response_data = data if isinstance(data, dict) else None
                 message = data.get("choices", [{}])[0].get("message", {})
                 raw_text = message.get("content")
 
@@ -230,6 +289,19 @@ class LLMHumanAgent:
                 decision = self._parse_decision(last_raw_text)
                 decision["raw_response"] = last_raw_text
                 decision["decision_attempt"] = attempt
+                parsed_decision = decision
+                self._write_raw_call(
+                    state=state,
+                    attempt=attempt,
+                    payload=payload,
+                    started_at=call_started_at,
+                    finished_at=datetime.now().isoformat(timespec="milliseconds"),
+                    status_code=status_code,
+                    response_body=response_body,
+                    response_json=response_data,
+                    parsed_decision=parsed_decision,
+                    error="",
+                )
                 return decision
             except (
                 ValueError,
@@ -238,6 +310,18 @@ class LLMHumanAgent:
                 json.JSONDecodeError,
             ) as exc:
                 last_error = str(exc)
+                self._write_raw_call(
+                    state=state,
+                    attempt=attempt,
+                    payload=payload,
+                    started_at=call_started_at,
+                    finished_at=datetime.now().isoformat(timespec="milliseconds"),
+                    status_code=status_code,
+                    response_body=response_body,
+                    response_json=response_data,
+                    parsed_decision=parsed_decision,
+                    error=last_error,
+                )
                 if attempt >= self.config.decision_attempts:
                     break
                 time.sleep(min(2 ** (attempt - 1), 4))
@@ -271,9 +355,9 @@ Current test results:
 
 Choose the next action.
 
-Valid actions:
-- edit_code: replace the editor with full updated Python code.
+Valid actions in particular order:
 - ask_helper: ask the study helper for guidance.
+- edit_code: replace the editor with full updated Python code.
 - run_tests: run the tests on the current code.
 - finish: finish only when tests already passed or you are ready to submit.
 - next_problem: do not use this unless tests passed.
@@ -290,7 +374,7 @@ Decision rules:
 
 Required JSON format:
 {{
-  "action": "edit_code | ask_helper | run_tests | finish | next_problem",
+  "action": "action_name",
   "code": "full code only when action is edit_code, otherwise empty string",
   "reason": "brief reason"
 }}

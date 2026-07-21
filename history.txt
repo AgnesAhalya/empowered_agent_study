@@ -24,3 +24,23 @@ docker run --rm -it \
       --clear-old-lcb \
       --patch-app-js
   '
+
+
+  python selenium_human/run_llm_human_experiment.py \
+  --participant llm_deepseek_chat_v3.1 \
+  --runs 10 \
+  --problems all \
+  --decision-attempts 3 \
+  --duration-minutes 30
+
+
+  python selenium_human/run_llm_human_experiment.py \
+  --participant llm_deepseek_chat_v3.1 \
+  --runs 3 \
+  --problems all \
+  --decision-attempts 3 \
+  --duration-minutes 30 \
+  --problem-retries 3 \
+  --headless
+
+  python3 app/scripts/analyze_success_runs.py

@@ -1,0 +1,109 @@
+{
+  "run_count": 8,
+  "problem_count": 80,
+  "assignments": {
+    "AB": 4,
+    "BA": 4
+  },
+  "conditions": [
+    {
+      "condition": "normal_selector",
+      "problems": 40,
+      "passed": 38,
+      "success_rate": 0.95,
+      "success_rate_ci95_low": 0.8349612263085903,
+      "success_rate_ci95_high": 0.9861793326138516,
+      "helper_requests": 49,
+      "helper_requests_mean_per_problem": 1.225,
+      "helper_requests_median_per_problem": 0.0,
+      "steps_mean_per_problem": 4.725,
+      "duration_mean_seconds": 39.2,
+      "duration_median_seconds": 15.0,
+      "response_length_mean_characters": 322.83673469387753,
+      "response_length_sd_characters": 155.86430355424227,
+      "response_length_median_characters": 327,
+      "concept_suggestion": 18,
+      "code_suggestion": 27,
+      "direct_code": 4
+    },
+    {
+      "condition": "empowered_selector",
+      "problems": 40,
+      "passed": 38,
+      "success_rate": 0.95,
+      "success_rate_ci95_low": 0.8349612263085903,
+      "success_rate_ci95_high": 0.9861793326138516,
+      "helper_requests": 47,
+      "helper_requests_mean_per_problem": 1.175,
+      "helper_requests_median_per_problem": 1.0,
+      "steps_mean_per_problem": 4.5,
+      "duration_mean_seconds": 39.85,
+      "duration_median_seconds": 17.5,
+      "response_length_mean_characters": 344.29787234042556,
+      "response_length_sd_characters": 190.67943904269154,
+      "response_length_median_characters": 325,
+      "concept_suggestion": 26,
+      "code_suggestion": 17,
+      "direct_code": 4
+    }
+  ],
+  "exact_randomization_tests": [
+    {
+      "outcome": "passed",
+      "effect_definition": "mean empowered total per run minus mean normal total per run",
+      "observed_effect": 0.0,
+      "exact_two_sided_p": 1.0,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "helper_requests",
+      "effect_definition": "mean empowered total per run minus mean normal total per run",
+      "observed_effect": -0.25,
+      "exact_two_sided_p": 0.9428571428571428,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "steps_used",
+      "effect_definition": "mean empowered total per run minus mean normal total per run",
+      "observed_effect": -1.125,
+      "exact_two_sided_p": 0.8285714285714286,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "test_runs",
+      "effect_definition": "mean empowered total per run minus mean normal total per run",
+      "observed_effect": -0.5,
+      "exact_two_sided_p": 0.8857142857142857,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "duration_seconds",
+      "effect_definition": "mean empowered total per run minus mean normal total per run",
+      "observed_effect": 3.25,
+      "exact_two_sided_p": 0.9142857142857143,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "concept_suggestion_share",
+      "effect_definition": "empowered share minus normal share among helper responses",
+      "observed_effect": 0.18584455058619193,
+      "exact_two_sided_p": 0.2857142857142857,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "code_suggestion_share",
+      "effect_definition": "empowered share minus normal share among helper responses",
+      "observed_effect": -0.18931828050369076,
+      "exact_two_sided_p": 0.2,
+      "enumerated_balanced_assignments": 70
+    },
+    {
+      "outcome": "direct_code_share",
+      "effect_definition": "empowered share minus normal share among helper responses",
+      "observed_effect": 0.003473729917498919,
+      "exact_two_sided_p": 0.9714285714285714,
+      "enumerated_balanced_assignments": 70
+    }
+  ],
+  "warnings": []
+}

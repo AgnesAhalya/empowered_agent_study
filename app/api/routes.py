@@ -132,7 +132,29 @@ def list_problems():
             }
         )
 
-    problems.sort(key=lambda item: item["id"])
+    # Keep the curated study order so each reference-paper problem stays in
+    # its assigned half instead of being moved by alphabetical sorting.
+    manifest_path = PROBLEMS_DIR / "study_manifest.json"
+    ordered_ids = []
+
+    if manifest_path.exists():
+        try:
+            with manifest_path.open("r", encoding="utf-8") as f:
+                manifest = json.load(f)
+            ordered_ids = manifest.get("problem_ids", [])
+        except (OSError, json.JSONDecodeError, AttributeError):
+            ordered_ids = []
+
+    order = {
+        problem_id: index
+        for index, problem_id in enumerate(ordered_ids)
+    }
+    problems.sort(
+        key=lambda item: (
+            order.get(item["id"], len(order)),
+            item["id"],
+        )
+    )
     return {"problems": problems}
 
 

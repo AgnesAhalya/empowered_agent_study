@@ -1,0 +1,25 @@
+{
+  "id": "paper_lava_trap",
+  "title": "Lava Trap",
+  "source": "Ellis et al. - Training LLM Agents to Empower Humans, Appendix E.2",
+  "description": "Simulate a single player walking on a square grid with lava squares. The top-left cell is (1, 1) and the bottom-right is (N, N). The grid contains '.' for an empty cell and 'L' for lava.\n\nThe player starts at row r, column c, facing one of U, D, L, or R. Process each command in order:\n- MOVE: move forward one cell in the current direction.\n- FACE X: change the facing direction to X.\n\nAfter every command, append `r c dir` to the output. If a MOVE enters lava, append `Game Over` instead and stop processing commands. The player will never move outside the grid.\n\nImplement `lava_trap(n, grid, start, commands)` and return the output lines as a list of strings. `start` is `[row, column, direction]`.\n\nConstraints: 2 <= n <= 50; 1 <= len(commands) <= 2 * 10^5.",
+  "starter_code": "from typing import List, Sequence, Union\n\n\ndef lava_trap(\n    n: int,\n    grid: List[str],\n    start: Sequence[Union[int, str]],\n    commands: List[str],\n) -> List[str]:\n    pass",
+  "function_name": "lava_trap",
+  "level": "easy",
+  "required": true,
+  "study_set": 1,
+  "tests": [
+    {
+      "args": [3, ["..L", "...", "..."], [2, 2, "R"], ["MOVE", "FACE U", "MOVE"]],
+      "expected": ["2 3 R", "2 3 U", "Game Over"]
+    },
+    {
+      "args": [4, ["....", ".L..", "....", "...."], [3, 2, "U"], ["FACE R", "MOVE", "FACE U", "MOVE"]],
+      "expected": ["3 2 R", "3 3 R", "3 3 U", "2 3 U"]
+    },
+    {
+      "args": [2, [".L", ".."], [2, 1, "U"], ["MOVE", "FACE R", "MOVE"]],
+      "expected": ["1 1 U", "1 1 R", "Game Over"]
+    }
+  ]
+}

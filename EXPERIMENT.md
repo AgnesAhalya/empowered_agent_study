@@ -8,10 +8,17 @@ performance.
 
 ## Shared Design
 
-Each study session contains eight unique Python problems in their fixed study
-order. Problems 1-4 form Block 1 and problems 5-8 form Block 2. One block uses
+Each study session contains ten unique Python problems in their fixed study
+order. Problems 1-5 form Block 1 and problems 6-10 form Block 2. One block uses
 the normal assistant and the other uses the empowered assistant. Each problem
 is attempted once.
+
+Each block contains one problem adapted from the human study in Ellis et al.:
+Lava Trap is in Block 1 and Special Keyboard is in Block 2. The remaining four
+problems in each block are from LiveCodeBench. Blocks are problem groups, not
+fixed conditions: counterbalancing allows either block, and therefore either
+reference-paper problem, to be attempted with the normal or empowered
+assistant across participants.
 
 The assistant selects one response type whenever help is requested:
 
@@ -25,8 +32,8 @@ The assistant selects one response type whenever help is requested:
 intervention behavior while preserving coding-task performance?
 
 **Method.** A separate LLM controls the coding interface. It reads the problem,
-edits code, requests help, and runs tests. Every run contains the same eight
-problems divided into two four-problem blocks. Block order is assigned as AB
+edits code, requests help, and runs tests. Every run contains the same ten
+problems divided into two five-problem blocks. Block order is assigned as AB
 (normal then empowered) or BA (empowered then normal).
 
 Each automated run starts with cleared browser local storage so saved progress,
@@ -47,7 +54,7 @@ preserved, improved, or reduced coding performance. No direction is assumed in
 advance.
 
 **Limitations.** An LLM does not reproduce human behavior. Results may depend
-on the selected models and prompts, and eight short tasks do not represent all
+on the selected models and prompts, and ten short tasks do not represent all
 programming work. This phase measures assistant behavior, not perceived agency.
 
 ## Phase 2: Human Participants
@@ -60,7 +67,7 @@ LLM-assisted programming tasks?
 Learning support and reliance are exploratory because the study does not
 include delayed retention or transfer tests.
 
-**Method.** Each participant completes the same two-block, eight-problem
+**Method.** Each participant completes the same two-block, ten-problem
 protocol. Participant ID counterbalances whether Block 1 uses the normal or
 empowered assistant. The condition name remains concealed in the interface.
 
@@ -95,30 +102,48 @@ python selenium_human/run_llm_human_experiment.py \
   --runs 4 \
   --problems all \
   --decision-attempts 3 \
+  --problem-retries 1 \
   --duration-minutes 30
 ```
 
-- `--runs` controls the number of independent eight-problem runs.
+- `--runs` controls the number of independent ten-problem runs.
 - `--decision-attempts` limits attempts to obtain one valid LLM JSON decision.
+- `--problem-retries` retries recoverable UI-state, condition-assignment, and
+  exhausted decision-generation errors without retrying configuration or
+  authentication errors.
 - `--duration-minutes` applies separately to each run; `0` disables the limit.
 - There is no user-facing condition parameter.
 
 ## Results Storage
 
-Every LLM run creates one folder under `selenium_runs/`:
+Every completed LLM run creates one folder under `selenium_runs/success/`:
 
 ```text
-llm_pilot_001_run_001_20260719_214854_to_20260719_221032/
+success/llm_pilot_001_run_001_20260719_214854_to_20260719_221032/
   result.jsonl
+  llm_raw_runs/
+    0001_paper_lava_trap_attempt_01.json
+    ...
   submissions/
     01_llm_pilot_001_run_001_lcb_2727_normal_selector.py
     ...
-    08_llm_pilot_001_run_001_lcb_2849_empowered_selector.py
+    10_llm_pilot_001_run_001_lcb_2849_empowered_selector.py
 ```
 
 `result.jsonl` is the authoritative append-only record. It contains a run-start
-record, eight problem records, and a `run_finished` or `run_failed` record.
-Multiple runs create separate folders within the same `selenium_runs/` parent.
+record, ten problem records, and a `run_finished` or `run_failed` record.
+`llm_raw_runs/` contains one JSON audit file for every simulated-programmer LLM
+API call, including the request payload, full provider response, parsed decision,
+HTTP status, timestamps, and any retry error. API authorization headers and keys
+are never written. Runner-forced deterministic actions do not create API-call files.
+The directory is retained unchanged when an incomplete run is moved under
+`selenium_runs/failed/`, and the `run_failed` record identifies its relative path.
+Multiple completed runs create separate folders within the same
+`selenium_runs/success/` parent.
+If a run raises an exception, its partial `result.jsonl`, completed problem
+records, submissions, error type, and traceback are retained under
+`selenium_runs/failed/<run-name>_failed/`. Failed runs are therefore separated
+from completed runs without discarding diagnostic data.
 
 Human-study events are stored in `logs/experiment_events.jsonl`; human code
 submissions remain in `submissions/`. Use pseudonymous participant IDs and
@@ -132,6 +157,35 @@ Humans*. The paper motivates evaluating control, intervention amount, and task
 performance together. This prompt-based, explicit-help study is an extension,
 not a replication, and the paper's findings do not determine the expected
 result.
+
+### Scope of the Reference-Problem Adaptation
+
+This dataset includes function-based adaptations of the two human-study
+problems published in Appendix E of Ellis et al.: *Lava Trap* and *Special
+Keyboard*. The problem names, core rules, constraints, and published examples
+are preserved.
+
+This inclusion is not an exact replication of the paper's problem or
+evaluation infrastructure:
+
+- The paper presents standard-input/standard-output programs with `main()`
+  starter code. This application requires named Python functions, so the tasks
+  were converted to `lava_trap(...)` and `special_keyboard(...)`.
+- The published examples are included as tests, together with additional local
+  edge cases. The paper does not publish its complete test suite, so any
+  undisclosed tests cannot be reproduced or claimed as replicated.
+- Ellis et al. assigned human participants one of the two problems. This study
+  instead places one adapted paper problem in each five-problem block and
+  counterbalances the assistant condition assigned to each block.
+- The descriptions are reformatted for this interface rather than reproduced
+  verbatim.
+
+Accordingly, reports should describe these records as "function-based
+adaptations of the two human-study problems published in Appendix E of Ellis
+et al.," not as an exact replication of the paper's complete problem set or
+test infrastructure. The same fixed tests are used for a problem under both
+assistant conditions; the normal/empowered assignment changes assistant
+behavior, not evaluation criteria.
 
 ## Items to Finalize
 

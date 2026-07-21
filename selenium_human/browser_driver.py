@@ -306,8 +306,11 @@ class StudyBrowser:
             const title = document.getElementById("problemTitle");
             if (title) title.textContent = "Loading...";
 
-            if (!target && typeof setCurrentProblemById === "function") {
-              setCurrentProblemById(problemId);
+            if (
+              !target &&
+              typeof window.setLlmProblemForRecovery === "function" &&
+              window.setLlmProblemForRecovery(problemId)
+            ) {
               return {
                 ok: true,
                 selectedValue: problemId,
@@ -316,6 +319,43 @@ class StudyBrowser:
             }
 
             if (!target) {
+              // Fallback for a server still serving an older cached app.js.
+              // Top-level `let` bindings are accessible to this script even
+              // though they are not properties on `window`.
+              try {
+                const allIds = typeof getAllProblemIds === "function"
+                  ? getAllProblemIds()
+                  : (typeof PROBLEM_IDS !== "undefined" ? [...PROBLEM_IDS] : []);
+                const targetIndex = allIds.indexOf(problemId);
+
+                if (
+                  targetIndex >= 0 &&
+                  typeof completedSurveys !== "undefined" &&
+                  typeof currentProblemIndex !== "undefined" &&
+                  typeof updateProblemControls === "function" &&
+                  typeof loadProblem === "function"
+                ) {
+                  completedSurveys.first_half =
+                    targetIndex >= Math.floor(allIds.length / 2);
+                  currentProblemIndex = targetIndex;
+                  updateProblemControls();
+                  loadProblem();
+                  return {
+                    ok: true,
+                    selectedValue: problemId,
+                    problemId: problemId,
+                    recoveredWithFallback: true
+                  };
+                }
+              } catch (recoveryError) {
+                return {
+                  ok: false,
+                  reason: "problem recovery failed",
+                  error: String(recoveryError),
+                  available: options.map(option => option.value)
+                };
+              }
+
               return {
                 ok: false,
                 reason: "target option not found",
