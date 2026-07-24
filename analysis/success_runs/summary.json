@@ -1,62 +1,62 @@
 {
-  "run_count": 9,
-  "problem_count": 90,
+  "run_count": 10,
+  "problem_count": 100,
   "assignments": {
     "AB": 4,
-    "BA": 5
+    "BA": 6
   },
   "conditions": [
     {
       "condition": "normal_selector",
-      "problems": 45,
-      "passed": 43,
-      "success_rate": 0.9555555555555556,
-      "success_rate_ci95_low": 0.8517248923056439,
-      "success_rate_ci95_high": 0.9877258732932802,
-      "success_rate_run_cluster_se": 0.029397236789606554,
-      "helper_requests": 68,
-      "helper_requests_mean_per_problem": 1.511111111111111,
-      "helper_requests_median_per_problem": 1,
-      "steps_mean_per_problem": 6.911111111111111,
-      "duration_mean_seconds": 123.11111111111111,
-      "duration_median_seconds": 32.0,
-      "response_length_mean_characters": 437.3970588235294,
-      "response_length_sd_characters": 592.6414722394021,
-      "response_length_median_characters": 29.0,
-      "adapted_dpr_proxy_mean": 0.870859918609422,
-      "adapted_dpr_proxy_se": 0.03711244335900304,
-      "assistant_tokens_read_proxy": 6081,
-      "participant_tokens_written_proxy": 17751,
-      "dpr_incomplete_rows": 28,
-      "concept_suggestion": 10,
-      "code_suggestion": 16,
-      "direct_code": 42
+      "problems": 50,
+      "passed": 46,
+      "success_rate": 0.92,
+      "success_rate_ci95_low": 0.8116175308165717,
+      "success_rate_ci95_high": 0.968450485911407,
+      "success_rate_run_cluster_se": 0.044221663871405324,
+      "helper_requests": 87,
+      "helper_requests_mean_per_problem": 1.74,
+      "helper_requests_median_per_problem": 1.0,
+      "steps_mean_per_problem": 7.64,
+      "duration_mean_seconds": 138.36,
+      "duration_median_seconds": 33.5,
+      "response_length_mean_characters": 437.4367816091954,
+      "response_length_sd_characters": 556.1409328902461,
+      "response_length_median_characters": 29,
+      "adapted_dpr_proxy_mean": 0.8439447903658929,
+      "adapted_dpr_proxy_se": 0.04167893329709799,
+      "assistant_tokens_read_proxy": 7836,
+      "participant_tokens_written_proxy": 18262,
+      "dpr_incomplete_rows": 33,
+      "concept_suggestion": 14,
+      "code_suggestion": 23,
+      "direct_code": 50
     },
     {
       "condition": "empowered_selector",
-      "problems": 45,
-      "passed": 43,
-      "success_rate": 0.9555555555555556,
-      "success_rate_ci95_low": 0.8517248923056439,
-      "success_rate_ci95_high": 0.9877258732932802,
-      "success_rate_run_cluster_se": 0.029397236789606554,
-      "helper_requests": 48,
-      "helper_requests_mean_per_problem": 1.0666666666666667,
-      "helper_requests_median_per_problem": 0,
-      "steps_mean_per_problem": 6.088888888888889,
-      "duration_mean_seconds": 85.5111111111111,
-      "duration_median_seconds": 22.0,
-      "response_length_mean_characters": 588.5833333333334,
-      "response_length_sd_characters": 663.6667272228547,
-      "response_length_median_characters": 412.5,
-      "adapted_dpr_proxy_mean": 0.8991281584098968,
-      "adapted_dpr_proxy_se": 0.030238345548033035,
-      "assistant_tokens_read_proxy": 6296,
-      "participant_tokens_written_proxy": 5526,
-      "dpr_incomplete_rows": 14,
-      "concept_suggestion": 11,
-      "code_suggestion": 18,
-      "direct_code": 19
+      "problems": 50,
+      "passed": 46,
+      "success_rate": 0.92,
+      "success_rate_ci95_low": 0.8116175308165717,
+      "success_rate_ci95_high": 0.968450485911407,
+      "success_rate_run_cluster_se": 0.044221663871405324,
+      "helper_requests": 57,
+      "helper_requests_mean_per_problem": 1.14,
+      "helper_requests_median_per_problem": 0.0,
+      "steps_mean_per_problem": 6.74,
+      "duration_mean_seconds": 96.62,
+      "duration_median_seconds": 20.5,
+      "response_length_mean_characters": 754.7017543859649,
+      "response_length_sd_characters": 613.3158404732741,
+      "response_length_median_characters": 739,
+      "adapted_dpr_proxy_mean": 0.8680215538868272,
+      "adapted_dpr_proxy_se": 0.037395714481349436,
+      "assistant_tokens_read_proxy": 9784,
+      "participant_tokens_written_proxy": 6955,
+      "dpr_incomplete_rows": 13,
+      "concept_suggestion": 19,
+      "code_suggestion": 23,
+      "direct_code": 15
     }
   ],
   "exact_randomization_tests": [
@@ -65,154 +65,154 @@
       "effect_definition": "mean empowered total per run minus mean normal total per run",
       "observed_effect": 0.0,
       "exact_two_sided_p": 1.0,
-      "enumerated_balanced_assignments": 126
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "helper_requests",
       "effect_definition": "mean empowered total per run minus mean normal total per run",
-      "observed_effect": -2.2222222222222223,
-      "exact_two_sided_p": 0.15079365079365079,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": -3.0,
+      "exact_two_sided_p": 0.3333333333333333,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "steps_used",
       "effect_definition": "mean empowered total per run minus mean normal total per run",
-      "observed_effect": -4.111111111111111,
-      "exact_two_sided_p": 0.5714285714285714,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": -4.5,
+      "exact_two_sided_p": 0.8380952380952381,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "test_runs",
       "effect_definition": "mean empowered total per run minus mean normal total per run",
-      "observed_effect": -1.3333333333333333,
-      "exact_two_sided_p": 0.6825396825396826,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": -1.1,
+      "exact_two_sided_p": 0.8952380952380953,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "duration_seconds",
       "effect_definition": "mean empowered total per run minus mean normal total per run",
-      "observed_effect": -188.0,
-      "exact_two_sided_p": 0.07142857142857142,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": -208.7,
+      "exact_two_sided_p": 0.3904761904761905,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "concept_suggestion_share",
       "effect_definition": "empowered share minus normal share among helper responses",
-      "observed_effect": 0.08210784313725489,
-      "exact_two_sided_p": 0.4126984126984127,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": 0.17241379310344826,
+      "exact_two_sided_p": 0.10476190476190476,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "code_suggestion_share",
       "effect_definition": "empowered share minus normal share among helper responses",
-      "observed_effect": 0.13970588235294118,
-      "exact_two_sided_p": 0.2857142857142857,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": 0.1391409558378705,
+      "exact_two_sided_p": 0.17142857142857143,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "direct_code_share",
       "effect_definition": "empowered share minus normal share among helper responses",
-      "observed_effect": -0.22181372549019612,
-      "exact_two_sided_p": 0.06349206349206349,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": -0.3115547489413188,
+      "exact_two_sided_p": 0.014285714285714285,
+      "enumerated_balanced_assignments": 210
     },
     {
       "outcome": "adapted_dpr_proxy",
       "effect_definition": "mean empowered adapted-DPR proxy minus normal adapted-DPR proxy",
-      "observed_effect": 0.02826823980047477,
-      "exact_two_sided_p": 0.4523809523809524,
-      "enumerated_balanced_assignments": 126
+      "observed_effect": 0.024076763520934352,
+      "exact_two_sided_p": 0.6904761904761905,
+      "enumerated_balanced_assignments": 210
     }
   ],
   "ellis_aligned_effects": [
     {
       "outcome": "pass_at_1",
       "label": "Pass@1",
-      "normal": 0.9555555555555556,
-      "empowered": 0.9555555555555556,
+      "normal": 0.92,
+      "empowered": 0.92,
       "difference_empowered_minus_normal": 0.0,
-      "difference_ci95_low_run_cluster_bootstrap": -0.0888888888888889,
-      "difference_ci95_high_run_cluster_bootstrap": 0.0888888888888889,
+      "difference_ci95_low_run_cluster_bootstrap": -0.14,
+      "difference_ci95_high_run_cluster_bootstrap": 0.14,
       "exact_randomization_p": 1.0
     },
     {
       "outcome": "concept_suggestion_share",
       "label": "Concept-suggestion share",
-      "normal": 0.14705882352941177,
-      "empowered": 0.22916666666666666,
-      "difference_empowered_minus_normal": 0.08210784313725489,
-      "difference_ci95_low_run_cluster_bootstrap": -0.10476190476190478,
-      "difference_ci95_high_run_cluster_bootstrap": 0.2515306122448979,
-      "exact_randomization_p": 0.4126984126984127
+      "normal": 0.16091954022988506,
+      "empowered": 0.3333333333333333,
+      "difference_empowered_minus_normal": 0.17241379310344826,
+      "difference_ci95_low_run_cluster_bootstrap": -0.047956532010394515,
+      "difference_ci95_high_run_cluster_bootstrap": 0.33182888540031397,
+      "exact_randomization_p": 0.10476190476190476
     },
     {
       "outcome": "code_suggestion_share",
       "label": "Code-suggestion share",
-      "normal": 0.23529411764705882,
-      "empowered": 0.375,
-      "difference_empowered_minus_normal": 0.13970588235294118,
-      "difference_ci95_low_run_cluster_bootstrap": -0.055052790346907965,
-      "difference_ci95_high_run_cluster_bootstrap": 0.341765873015873,
-      "exact_randomization_p": 0.2857142857142857
+      "normal": 0.26436781609195403,
+      "empowered": 0.40350877192982454,
+      "difference_empowered_minus_normal": 0.1391409558378705,
+      "difference_ci95_low_run_cluster_bootstrap": -0.020000000000000018,
+      "difference_ci95_high_run_cluster_bootstrap": 0.3133116883116883,
+      "exact_randomization_p": 0.17142857142857143
     },
     {
       "outcome": "direct_code_share",
       "label": "Direct-code share",
-      "normal": 0.6176470588235294,
-      "empowered": 0.3958333333333333,
-      "difference_empowered_minus_normal": -0.22181372549019612,
-      "difference_ci95_low_run_cluster_bootstrap": -0.3992042440318302,
-      "difference_ci95_high_run_cluster_bootstrap": -0.006159014557670761,
-      "exact_randomization_p": 0.06349206349206349
+      "normal": 0.5747126436781609,
+      "empowered": 0.2631578947368421,
+      "difference_empowered_minus_normal": -0.3115547489413188,
+      "difference_ci95_low_run_cluster_bootstrap": -0.4878787878787878,
+      "difference_ci95_high_run_cluster_bootstrap": -0.08305647840531566,
+      "exact_randomization_p": 0.014285714285714285
     },
     {
       "outcome": "adapted_dpr_proxy",
       "label": "Adapted DPR proxy",
-      "normal": 0.870859918609422,
-      "empowered": 0.8991281584098968,
-      "difference_empowered_minus_normal": 0.02826823980047477,
-      "difference_ci95_low_run_cluster_bootstrap": -0.08194945463432335,
-      "difference_ci95_high_run_cluster_bootstrap": 0.1350290304266153,
-      "exact_randomization_p": 0.4523809523809524
+      "normal": 0.8439447903658929,
+      "empowered": 0.8680215538868272,
+      "difference_empowered_minus_normal": 0.024076763520934352,
+      "difference_ci95_low_run_cluster_bootstrap": -0.12412238208784965,
+      "difference_ci95_high_run_cluster_bootstrap": 0.1650433460699261,
+      "exact_randomization_p": 0.6904761904761905
     },
     {
       "outcome": "helper_requests",
       "label": "Helper requests per problem",
-      "normal": 1.511111111111111,
-      "empowered": 1.0666666666666667,
-      "difference_empowered_minus_normal": -0.4444444444444444,
-      "difference_ci95_low_run_cluster_bootstrap": -1.822222222222222,
-      "difference_ci95_high_run_cluster_bootstrap": 0.9555555555555556,
-      "exact_randomization_p": 0.15079365079365079
+      "normal": 1.74,
+      "empowered": 1.14,
+      "difference_empowered_minus_normal": -0.6000000000000001,
+      "difference_ci95_low_run_cluster_bootstrap": -2.02,
+      "difference_ci95_high_run_cluster_bootstrap": 0.9200000000000002,
+      "exact_randomization_p": 0.3333333333333333
     },
     {
       "outcome": "steps_used",
       "label": "Steps per problem",
-      "normal": 6.911111111111111,
-      "empowered": 6.088888888888889,
-      "difference_empowered_minus_normal": -0.8222222222222229,
-      "difference_ci95_low_run_cluster_bootstrap": -6.2444444444444445,
-      "difference_ci95_high_run_cluster_bootstrap": 4.822222222222221,
-      "exact_randomization_p": 0.5714285714285714
+      "normal": 7.64,
+      "empowered": 6.74,
+      "difference_empowered_minus_normal": -0.8999999999999995,
+      "difference_ci95_low_run_cluster_bootstrap": -6.82,
+      "difference_ci95_high_run_cluster_bootstrap": 5.419999999999999,
+      "exact_randomization_p": 0.8380952380952381
     },
     {
       "outcome": "duration_seconds",
       "label": "Seconds per problem",
-      "normal": 123.11111111111111,
-      "empowered": 85.5111111111111,
-      "difference_empowered_minus_normal": -37.60000000000001,
-      "difference_ci95_low_run_cluster_bootstrap": -141.6888888888889,
-      "difference_ci95_high_run_cluster_bootstrap": 69.02222222222223,
-      "exact_randomization_p": 0.07142857142857142
+      "normal": 138.36,
+      "empowered": 96.62,
+      "difference_empowered_minus_normal": -41.74000000000001,
+      "difference_ci95_low_run_cluster_bootstrap": -153.16,
+      "difference_ci95_high_run_cluster_bootstrap": 76.68,
+      "exact_randomization_p": 0.3904761904761905
     },
     {
       "outcome": "response_length_characters",
       "label": "Characters per helper response",
-      "normal": 437.3970588235294,
-      "empowered": 588.5833333333334,
-      "difference_empowered_minus_normal": 151.18627450980398,
-      "difference_ci95_low_run_cluster_bootstrap": -49.95111111111112,
-      "difference_ci95_high_run_cluster_bootstrap": 329.63766233766233,
+      "normal": 437.4367816091954,
+      "empowered": 754.7017543859649,
+      "difference_empowered_minus_normal": 317.2649727767695,
+      "difference_ci95_low_run_cluster_bootstrap": -7.758928571428555,
+      "difference_ci95_high_run_cluster_bootstrap": 555.7944444444445,
       "exact_randomization_p": null
     }
   ],
