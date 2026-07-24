@@ -25,7 +25,7 @@
 
       <button onclick="askHelper()">Ask Helper</button>
       <button onclick="runTests()" class="secondary">Run Tests</button>
-      <button onclick="refreshStudySummary()" class="secondary">Refresh Summary</button>
+      <button id="refreshSummaryBtn" onclick="refreshStudySummary()" class="secondary">Refresh Summary</button>
       <button onclick="resetCode()" class="danger">Reset Code</button>
     </aside>
 
@@ -71,7 +71,7 @@
           </div>
           <pre id="testResults"></pre>
 
-          <div class="card-header small">
+          <div id="studySummaryHeader" class="card-header small">
             <span>Study Summary: Overall + Problem-wise</span>
           </div>
           <pre id="summaryBox">No summary loaded yet.</pre>
@@ -94,6 +94,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
-  <script src="/frontend/app.js?v=20260719_forced_run_condition"></script>
+  <script src="/frontend/app.js?v=20260723_helper_error_fix"></script>
 </body>
 </html>

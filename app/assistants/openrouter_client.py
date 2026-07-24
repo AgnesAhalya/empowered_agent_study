@@ -1,6 +1,7 @@
 import json
 import re
-from typing import Dict, Optional
+import time
+from typing import Any, Dict, Optional
 
 import requests
 from fastapi import HTTPException
@@ -9,9 +10,7 @@ from app.config import OPENROUTER_API_KEY, OPENROUTER_MODEL
 from app.core.logger import canonical_option
 from app.core.prompts import (
     EMPOWERED_SELECTOR_PROMPT,
-    NORMAL_PROMPT,
     NORMAL_SELECTOR_PROMPT,
-    SOFT_EMPOWER_PROMPT,
 )
 
 
@@ -25,11 +24,9 @@ VALID_SELECTED_OPTIONS = [
 METHOD_CONFIG = {
     "normal_selector": {
         "prompt": NORMAL_SELECTOR_PROMPT,
-        "max_tokens": 900,
     },
     "empowered_selector": {
         "prompt": EMPOWERED_SELECTOR_PROMPT,
-        "max_tokens": 900,
     },
 }
 
@@ -188,7 +185,7 @@ def call_openrouter(
     prefix: str,
     method: str,
     problem_description: str = "",
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     if not OPENROUTER_API_KEY:
         raise HTTPException(
             status_code=500,
@@ -204,8 +201,6 @@ def call_openrouter(
 
     config = METHOD_CONFIG[method]
     system_prompt = config["prompt"]
-    max_tokens = config["max_tokens"]
-
     user_message = f"""
 Problem:
 {problem_description}
@@ -217,30 +212,36 @@ Choose exactly one help type and return only the required JSON object.
 Remember: content must not be None, null, undefined, or empty.
 """
 
+    endpoint = "https://openrouter.ai/api/v1/chat/completions"
+    safe_request_headers = {
+        "Content-Type": "application/json",
+        "HTTP-Referer": "http://localhost:8000",
+        "X-OpenRouter-Title": "Soft Empower Coding Study",
+    }
+    request_payload = {
+        "model": OPENROUTER_MODEL,
+        "messages": [
+            {
+                "role": "system",
+                "content": system_prompt,
+            },
+            {
+                "role": "user",
+                "content": user_message,
+            },
+        ],
+    }
+    request_started = time.perf_counter()
     response = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
+        endpoint,
         headers={
             "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "http://localhost:8000",
-            "X-OpenRouter-Title": "Soft Empower Coding Study",
+            **safe_request_headers,
         },
-        json={
-            "model": OPENROUTER_MODEL,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": system_prompt,
-                },
-                {
-                    "role": "user",
-                    "content": user_message,
-                },
-            ],
-            "max_tokens": max_tokens,
-        },
+        json=request_payload,
         timeout=60,
     )
+    elapsed_ms = round((time.perf_counter() - request_started) * 1000, 3)
 
     if response.status_code != 200:
         raise HTTPException(
@@ -258,4 +259,26 @@ Remember: content must not be None, null, undefined, or empty.
             detail=f"Unexpected OpenRouter response: {data}",
         )
 
-    return parse_model_choice(raw)
+    parsed = parse_model_choice(raw)
+    usage = data.get("usage") if isinstance(data, dict) else None
+    parsed["provider_audit"] = {
+        "endpoint": endpoint,
+        "request_headers": safe_request_headers,
+        "request_body": request_payload,
+        "http_status": response.status_code,
+        "elapsed_ms": elapsed_ms,
+        "response_headers": dict(response.headers),
+        "response_raw_text": response.text,
+        "response_json": data,
+        "response_id": data.get("id") if isinstance(data, dict) else None,
+        "resolved_model": data.get("model") if isinstance(data, dict) else None,
+        "provider": data.get("provider") if isinstance(data, dict) else None,
+        "usage": usage,
+        "prompt_tokens": usage.get("prompt_tokens") if isinstance(usage, dict) else None,
+        "completion_tokens": usage.get("completion_tokens") if isinstance(usage, dict) else None,
+        "total_tokens": usage.get("total_tokens") if isinstance(usage, dict) else None,
+        "cost": usage.get("cost") if isinstance(usage, dict) else None,
+        "cost_details": usage.get("cost_details") if isinstance(usage, dict) else None,
+        "is_byok": usage.get("is_byok") if isinstance(usage, dict) else None,
+    }
+    return parsed

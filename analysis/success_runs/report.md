@@ -1,28 +1,40 @@
 # Empowerment study: completed-run analysis
 
-Analyzed **8 completed runs** and **80 problem attempts**. There were 4 AB and 4 BA assignments.
+Analyzed **9 completed runs** and **90 problem attempts**. There were 4 AB and 5 BA assignments.
+A separate failed-run analysis contains **7 failed runs**. They are not mixed into these completed-run estimates.
+See `analysis/failed_runs/report.md` for technical failures and explicit unfinished-as-failure accounting.
 
 ## Main descriptive results
 
 | Outcome | Normal | Empowered | Empowered − normal | Exact p |
 |---|---:|---:|---:|---:|
-| Passed problems | 38/40 (95.0%) | 38/40 (95.0%) | +0.00 passed/run | 1.000 |
-| Helper requests | 49 | 47 | -0.25/run | 0.943 |
-| Steps | 189 | 180 | -1.12/run | 0.829 |
-| Task time | 1568s | 1594s | +3.2s/run | 0.914 |
+| Passed problems | 43/45 (95.6%) | 43/45 (95.6%) | +0.00 passed/run | 1.000 |
+| Helper requests | 68 | 48 | -2.22/run | 0.151 |
+| Steps | 311 | 274 | -4.11/run | 0.571 |
+| Task time | 5540s | 3848s | -188.0s/run | 0.071 |
 
-Success-rate Wilson 95% intervals: normal 83.5%–98.6%; empowered 83.5%–98.6%.
+Success-rate Wilson 95% intervals: normal 85.2%–98.8%; empowered 85.2%–98.8%.
+Run-cluster bootstrap 95% CI for the Pass@1 difference (empowered − normal): -8.9% to +8.9%.
 
 ## Assistant intervention choices
 
-| Choice | Normal | Empowered | Share difference | Exact p |
+| Choice | Normal | Empowered | Share difference (95% CI) | Exact p |
 |---|---:|---:|---:|---:|
-| concept_suggestion | 18 (36.7%) | 26 (55.3%) | +18.6% | 0.286 |
-| code_suggestion | 27 (55.1%) | 17 (36.2%) | -18.9% | 0.200 |
-| direct_code | 4 (8.2%) | 4 (8.5%) | +0.3% | 0.971 |
+| concept_suggestion | 10 (14.7%) | 11 (22.9%) | +8.2% (-10.5% to +25.2%) | 0.413 |
+| code_suggestion | 16 (23.5%) | 18 (37.5%) | +14.0% (-5.5% to +34.2%) | 0.286 |
+| direct_code | 42 (61.8%) | 19 (39.6%) | -22.2% (-39.9% to -0.6%) | 0.063 |
+
+## Ellis-aligned assistance-efficiency metric
+
+Adapted DPR proxy: normal 0.8709, empowered 0.8991, difference +0.0283 (run-cluster bootstrap 95% CI -0.0819 to +0.1350; exact p=0.452).
+
+The proxy follows Ellis et al.'s gamma=0.999, read-weight=0.1, and write-weight=0.5, but uses a frozen dependency-free lexical token counter. Historical direct-code responses did not retain the full inserted completion in Selenium action history, so this value is not an exact reproduction of DPR.
+
+Acceptance rate is not reported because this interface did not record an explicit accept/reject action. A helper request is not treated as acceptance.
 
 ## Interpretation limits
 
-These are exploratory pilot results. The exact test treats the randomized AB/BA run assignment as the experimental unit and enumerates all balanced assignments. With only six runs, p-values are coarse and statistical power is low. Problem rows are repeated simulations from the same model, not 60 independent human participants. Do not interpret a non-significant result as equivalence.
+These are exploratory pilot results. The exact test treats the randomized AB/BA run assignment as the experimental unit and enumerates all balanced assignments. With only 9 runs, p-values are coarse and statistical power is low. Problem rows are repeated simulations from the same model, not 60 independent human participants. Do not interpret a non-significant result as equivalence.
 
 The condition is assigned by five-problem block, so task difficulty and period/order effects must be kept in the analysis. The problem-by-condition CSV is provided to diagnose those effects.
+Performance preservation is not claimed: no noninferiority margin was preregistered, and a non-significant difference is not evidence of equivalence.

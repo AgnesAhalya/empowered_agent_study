@@ -49,6 +49,7 @@ let pendingSurveyPhase = null;
 let starterCode = "";
 let editor = null;
 let lastSelectedOption = null;
+let lastRawHelperResponse = "";
 let llmRunCondition = null;
 const experimentSessionId =
   window.crypto && window.crypto.randomUUID
@@ -69,6 +70,26 @@ let localOptionCounts = {
   code_suggestion: 0,
   direct_code: 0,
 };
+
+function applyParticipantBlinding() {
+  if (!IS_LLM_EXPERIMENT) {
+    return;
+  }
+
+  [
+    "selectedOptionBox",
+    "metricsBox",
+    "summaryBox",
+    "studySummaryHeader",
+    "refreshSummaryBtn",
+  ].forEach((id) => {
+    const element = document.getElementById(id);
+    if (element) {
+      element.hidden = true;
+      element.setAttribute("aria-hidden", "true");
+    }
+  });
+}
 
 function getTaskPosition() {
   return currentProblemIndex + 1;
@@ -1926,7 +1947,12 @@ async function askHelper() {
   if (helperResponse) {
     helperResponse.textContent =
       "Thinking...";
+    helperResponse.dataset.requestState =
+      "pending";
+    helperResponse.dataset.requestOutcome =
+      "";
   }
+  lastRawHelperResponse = "";
 
   logExperimentEvent("helper_requested", {
     code: prefix,
@@ -1960,18 +1986,37 @@ async function askHelper() {
       }
     );
 
-    const data =
-      await response.json();
+    const responseText =
+      await response.text();
+    let data = {};
+    try {
+      data = responseText
+        ? JSON.parse(responseText)
+        : {};
+    } catch (_parseError) {
+      data = {
+        detail:
+          responseText ||
+          `HTTP ${response.status}`,
+      };
+    }
 
     if (!response.ok) {
       if (helperResponse) {
         helperResponse.textContent =
           data.detail ||
-          "Something went wrong.";
+          `Helper request failed (HTTP ${response.status}).`;
+        helperResponse.dataset.requestOutcome =
+          "error";
       }
 
       return;
     }
+
+    lastRawHelperResponse =
+      typeof data.raw_response === "string"
+        ? data.raw_response
+        : "";
 
     if (data.model) {
       activeModel = data.model;
@@ -2020,6 +2065,11 @@ async function askHelper() {
         "response. Try Ask Helper again.";
     }
 
+    if (helperResponse) {
+      helperResponse.dataset.requestOutcome =
+        "success";
+    }
+
     if (
       data.option_counts ||
       data.option_total !== undefined
@@ -2064,6 +2114,13 @@ async function askHelper() {
       helperResponse.textContent =
         `Request failed: ` +
         error.message;
+      helperResponse.dataset.requestOutcome =
+        "error";
+    }
+  } finally {
+    if (helperResponse) {
+      helperResponse.dataset.requestState =
+        "complete";
     }
   }
 }
@@ -2313,6 +2370,7 @@ require(
 
     setupSurveyModal();
     setupProblemControls();
+    applyParticipantBlinding();
 
     logExperimentEvent("session_started", {
       metadata: {

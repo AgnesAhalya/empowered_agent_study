@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import time
 
@@ -24,6 +25,8 @@ from app.runners.runner import run_function_tests
 
 
 router = APIRouter()
+LOGGER = logging.getLogger(__name__)
+EXPERIMENT_REVISION = "20260723_empowered_learning_v5"
 
 
 @router.get("/")
@@ -41,6 +44,7 @@ def health():
     return {
         "status": "ok",
         "model": OPENROUTER_MODEL,
+        "experiment_revision": EXPERIMENT_REVISION,
     }
 
 
@@ -198,6 +202,7 @@ def complete(req: CompletionRequest):
     suggestion = model_choice["suggestion"]
     selected_option = model_choice["selected_option"]
     raw_response = model_choice.get("raw_response", "")
+    provider_audit = model_choice.get("provider_audit") or {}
 
     metrics = compute_completion_metrics(suggestion)
 
@@ -207,6 +212,7 @@ def complete(req: CompletionRequest):
         metrics=metrics,
         selected_option=selected_option,
         raw_response=raw_response,
+        provider_audit=provider_audit,
     )
 
     if req.session_id:
@@ -229,19 +235,42 @@ def complete(req: CompletionRequest):
                 "suggestion": suggestion,
                 "suggestion_length": metrics["suggestion_length"],
                 "raw_response": raw_response,
+                "usage": provider_audit.get("usage"),
+                "provider_response_id": provider_audit.get("response_id"),
                 "latency_ms": round((time.perf_counter() - request_started) * 1000),
             },
         )
 
-    usage = option_usage_summary(
-        participant_id=req.participant_id,
-        problem_id=req.problem_id,
-        method=req.method,
-        model=OPENROUTER_MODEL,
-    )
+    try:
+        usage = option_usage_summary(
+            participant_id=req.participant_id,
+            problem_id=req.problem_id,
+            method=req.method,
+            model=OPENROUTER_MODEL,
+        )
+    except Exception:
+        # Assistance has already been generated and durably logged. A secondary
+        # statistics failure must not discard the helper response or fail the run.
+        LOGGER.exception("Option statistics lookup failed after helper completion")
+        counts = {
+            "concept_suggestion": 0,
+            "code_suggestion": 0,
+            "direct_code": 0,
+        }
+        if selected_option in counts:
+            counts[selected_option] = 1
+        usage = {
+            "counts": counts,
+            "percentages": {
+                option: (100.0 if option == selected_option else 0.0)
+                for option in counts
+            },
+            "total": 1,
+        }
 
     return CompletionResponse(
         suggestion=suggestion,
+        raw_response=raw_response,
         selected_option=selected_option,
         method=req.method,
         problem_id=req.problem_id,

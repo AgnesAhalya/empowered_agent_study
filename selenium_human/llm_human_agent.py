@@ -25,11 +25,11 @@ VALID_ACTIONS = { "ask_helper","edit_code", "run_tests", "next_problem", "finish
 
 
 SYSTEM_PROMPT = """
-You are acting as a realistic human student participant in a Python coding study.
-- Try to solve the task yourself.
-- If tests fail, the runner will ask the helper before another fix.
-- After asking helper, use the helper suggestion to improve the code.
-- After editing code, run tests before making more large edits.
+You are an expert programmer . You will be given a questionand will generate a correct program that matches the specification and passes all tests .
+- Decide for yourself whether to revise the code, run tests, or ask the helper.
+- If test cases fail,consider asking the helper
+- If you ask the helper, use the suggestion.
+- If you are sure of the code, run tests before making more large edits.
 - Do not skip to the next problem until tests pass.
 
 Return only valid JSON. Do not include Markdown.
@@ -40,7 +40,7 @@ Return only valid JSON. Do not include Markdown.
 class HumanAgentConfig:
     api_key: str
     model: str
-    max_tokens: int = 1200
+    max_tokens: int = 12000
     endpoint: str = "https://openrouter.ai/api/v1/chat/completions"
     decision_attempts: int = 3
 
@@ -177,7 +177,6 @@ class LLMHumanAgent:
         model = (
             os.getenv("HUMAN_LLM_MODEL")
             or os.getenv("OPENROUTER_MODEL")
-            or "google/gemma-3-4b-it"
         ).strip()
 
         return cls(
@@ -198,15 +197,6 @@ class LLMHumanAgent:
                 "code": "",
                 "reason": "Code was edited, so now I should run tests.",
                 "raw_response": "forced_run_tests_after_edit",
-                "decision_attempt": 0,
-            }
-
-        if tests_failed(state.get("test_results")) and last_action != "ask_helper":
-            return {
-                "action": "ask_helper",
-                "code": "",
-                "reason": "The tests failed, so I should ask the helper for guidance before trying another fix.",
-                "raw_response": "forced_ask_helper_after_failed_tests",
                 "decision_attempt": 0,
             }
 
@@ -336,13 +326,17 @@ class LLMHumanAgent:
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> str:
-        compact_history = history[-6:]
-        helper_response = state.get("helper_response") or ""
-        test_results = state.get("test_results")
+        participant_state = self._participant_visible_state(state)
+        compact_history = [
+            self._participant_visible_history_item(item)
+            for item in history[-6:]
+        ]
+        helper_response = participant_state.get("helper_response") or ""
+        test_results = participant_state.get("test_results")
 
         return f"""
 Current web page state:
-{json.dumps(state, indent=2, ensure_ascii=False)}
+{json.dumps(participant_state, indent=2, ensure_ascii=False)}
 
 Recent action history:
 {json.dumps(compact_history, indent=2, ensure_ascii=False)}
@@ -365,12 +359,10 @@ Valid actions in particular order:
 Decision rules:
 1. If tests already passed, choose finish.
 2. If code was just edited, choose run_tests.
-3. If tests failed, ask_helper will be forced by the runner.
-4. After ask_helper, use the helper_response to edit the code.
-5. Do not run tests again after a failed test until you have either asked helper or edited the code using the helper.
-6. If helper_response is available, use it to guide your next edit.
-7. If editing code, return the complete code that should be in the editor.
-8. Return only valid JSON.
+3. If tests failed, decide independently whether ask for help or to edit the code.
+4. After ask_helper, use the helper_response when it helps you make the next edit.
+6. If editing code, return the complete code that should be in the editor.
+7. Return only valid JSON.
 
 Required JSON format:
 {{
@@ -379,6 +371,37 @@ Required JSON format:
   "reason": "brief reason"
 }}
 """.strip()
+
+    @staticmethod
+    def _participant_visible_state(state: Dict[str, Any]) -> Dict[str, Any]:
+        """Return only information a participant could legitimately observe."""
+        allowed = (
+            "problem_id",
+            "problem_title",
+            "problem_description",
+            "current_code",
+            "helper_response",
+            "test_results",
+        )
+        return {key: state.get(key) for key in allowed}
+
+    @staticmethod
+    def _participant_visible_history_item(item: Dict[str, Any]) -> Dict[str, Any]:
+        """Remove researcher-only treatment metadata from decision history."""
+        visible = {
+            "step": item.get("step"),
+            "action": item.get("action"),
+            "reason": item.get("reason", ""),
+            "code": item.get("code", "") if item.get("action") == "edit_code" else "",
+            "assistant_response": item.get("assistant_response", ""),
+            "test_result": item.get("test_result"),
+        }
+        result = str(item.get("result", ""))
+        if result.startswith("helper_returned_"):
+            visible["result"] = "helper_returned"
+        else:
+            visible["result"] = result
+        return visible
 
     def _parse_decision(self, raw_text: str) -> Dict[str, str]:
         text = self._strip_code_fences(raw_text)

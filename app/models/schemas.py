@@ -17,6 +17,7 @@ class CompletionRequest(BaseModel):
 
 class CompletionResponse(BaseModel):
     suggestion: str
+    raw_response: str
     selected_option: str
     method: str
     problem_id: Optional[str]

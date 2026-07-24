@@ -421,12 +421,54 @@ class StudyBrowser:
     def ask_helper(self) -> str:
         self._click_button("Ask Helper")
 
-        self.wait.until(
-            lambda d: self.text("helperResponse")
-            and not self.text("helperResponse").lower().startswith("thinking")
+        # The backend permits an OpenRouter request to run for 60 seconds.
+        # Keep the browser wait longer so Selenium does not fail while a valid
+        # provider request is still pending.
+        helper_wait = WebDriverWait(
+            self.driver,
+            max(self.wait_seconds, 75),
         )
+        try:
+            helper_wait.until(
+                lambda d: self.driver.execute_script(
+                    """
+                    const element = document.getElementById('helperResponse');
+                    if (!element) return false;
+                    const state = element.dataset.requestState || '';
+                    const text = (element.textContent || '').trim();
+                    return state === 'complete' ||
+                      (text && !text.toLowerCase().startsWith('thinking'));
+                    """
+                )
+            )
+        except TimeoutException as exc:
+            current_text = self.text("helperResponse")
+            raise RuntimeError(
+                "Helper request timed out after 75 seconds. "
+                f"Last page message: {current_text or '<empty>'}. "
+                "Check the FastAPI/OpenRouter logs and account limits."
+            ) from exc
 
-        return self.text("helperResponse")
+        message = self.text("helperResponse")
+        outcome = self.driver.execute_script(
+            """
+            const element = document.getElementById('helperResponse');
+            return element ? (element.dataset.requestOutcome || '') : '';
+            """
+        )
+        if outcome == "error":
+            raise RuntimeError(f"Helper request failed: {message or 'unknown frontend error'}")
+        return message
+
+    def raw_helper_response(self) -> str:
+        """Read the provider response retained for researcher-side auditing."""
+        return self.driver.execute_script(
+            """
+            return typeof lastRawHelperResponse === 'string'
+              ? lastRawHelperResponse
+              : '';
+            """
+        ) or ""
 
     def run_tests(self) -> Dict[str, Any]:
         self.driver.execute_script(
@@ -476,7 +518,16 @@ class StudyBrowser:
             "problem_description": self.text("problemDescription"),
             "current_code": self.get_code(),
             "helper_response": self.text("helperResponse"),
-            "selected_option": self.text("selectedOptionBox"),
+            # This value is intentionally hidden from the simulated participant.
+            # Read the researcher-side JavaScript state because Selenium's
+            # element.text returns an empty string for display:none elements.
+            "selected_option": self.driver.execute_script(
+                """
+                return typeof lastSelectedOption === 'string'
+                  ? lastSelectedOption
+                  : '';
+                """
+            ) or "",
             "stats": self.text("metricsBox"),
             "test_results": parsed_tests,
             "assistant_model": self.driver.execute_script(

@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import itertools
 import json
 import math
+import random
+import re
 import statistics
 from collections import Counter
 from datetime import datetime
@@ -26,6 +29,11 @@ from typing import Any, Callable, Iterable, Sequence
 CONDITIONS = ("normal_selector", "empowered_selector")
 OPTIONS = ("concept_suggestion", "code_suggestion", "direct_code")
 COUNT_METRICS = ("passed", "helper_requests", "steps_used", "test_runs", "duration_seconds")
+GAMMA = 0.999
+READ_WEIGHT = 0.1
+WRITE_WEIGHT = 0.5
+BOOTSTRAP_SAMPLES = 20_000
+BOOTSTRAP_SEED = 20260723
 
 
 def parse_args() -> argparse.Namespace:
@@ -57,6 +65,104 @@ def sample_sd(values: Sequence[float]) -> float:
     return statistics.stdev(values) if len(values) > 1 else math.nan
 
 
+def standard_error(values: Sequence[float]) -> float:
+    return sample_sd(values) / math.sqrt(len(values)) if len(values) > 1 else math.nan
+
+
+def analysis_tokens(text: Any) -> list[str]:
+    """A frozen dependency-free token proxy used only for adapted DPR."""
+    return re.findall(r"\w+|[^\w\s]", str(text or ""), flags=re.UNICODE)
+
+
+def inserted_token_count(before: Any, after: Any) -> int:
+    """Count tokens introduced by an edit without charging for unchanged code."""
+    old = analysis_tokens(before)
+    new = analysis_tokens(after)
+    matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
+    return sum(j2 - j1 for tag, _i1, _i2, j1, j2 in matcher.get_opcodes() if tag in {"insert", "replace"})
+
+
+def interaction_effort(row: dict[str, Any]) -> tuple[int, int, bool]:
+    """Return assistant tokens read, participant tokens written, and DPR completeness.
+
+    Historical direct-code responses only retained the UI placeholder in the
+    Selenium history, not the full inserted completion, so DPR is explicitly a
+    proxy whenever direct code occurred.
+    """
+    read_tokens = 0
+    written_tokens = 0
+    complete = True
+    for action in row.get("action_history", []):
+        if action.get("action") == "ask_helper":
+            response = action.get("assistant_response", "")
+            read_tokens += len(analysis_tokens(response))
+            if action.get("selected_option") == "direct_code":
+                complete = False
+        elif action.get("action") == "edit_code":
+            before = (action.get("state_before_action") or {}).get("current_code", "")
+            written_tokens += inserted_token_count(before, action.get("code", ""))
+    return read_tokens, written_tokens, complete
+
+
+def canonical_response_option(value: Any) -> str:
+    """Return one of the three recorded helper response types, or an empty string."""
+    option = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return option if option in OPTIONS else ""
+
+
+def option_from_raw_helper_response(value: Any) -> str:
+    """Recover the assistant's choice from the raw JSON saved in action history."""
+    text = str(value or "").strip()
+    text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
+    text = re.sub(r"```$", "", text).strip()
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    return canonical_response_option(
+        parsed.get("selected_option")
+        or parsed.get("option")
+        or parsed.get("help_type")
+        or parsed.get("choice")
+    )
+
+
+def response_option_counts(row: dict[str, Any]) -> tuple[dict[str, int], int]:
+    """Count helper response types, recovering historical hidden-UI omissions."""
+    counts = {option: 0 for option in OPTIONS}
+    unknown = 0
+    for action in row.get("action_history", []):
+        if action.get("action") != "ask_helper":
+            continue
+        option = canonical_response_option(action.get("selected_option"))
+        if not option:
+            option = option_from_raw_helper_response(
+                action.get("raw_helper_response") or action.get("raw_response")
+            )
+        if option:
+            counts[option] += 1
+        else:
+            unknown += 1
+    return counts, unknown
+
+
+def load_problem_metadata(problem_dir: Path) -> dict[str, dict[str, str]]:
+    metadata: dict[str, dict[str, str]] = {}
+    for path in problem_dir.glob("*.json"):
+        try:
+            item = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(item, dict) and item.get("id"):
+            metadata[str(item["id"])] = {
+                "task_difficulty": str(item.get("level") or "unknown"),
+                "task_source": str(item.get("source") or "unknown"),
+            }
+    return metadata
+
+
 def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) -> tuple[float, float]:
     """Two-sided 95% Wilson score interval for a binomial proportion."""
     if total == 0:
@@ -72,7 +178,10 @@ def duration_seconds(started_at: str, finished_at: str) -> float:
     return (datetime.fromisoformat(finished_at) - datetime.fromisoformat(started_at)).total_seconds()
 
 
-def load_runs(input_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def load_runs(
+    input_dir: Path,
+    problem_metadata: dict[str, dict[str, str]],
+) -> tuple[list[dict[str, Any]], list[str]]:
     runs: list[dict[str, Any]] = []
     warnings: list[str] = []
     files = sorted(input_dir.glob("*/result.jsonl"))
@@ -112,29 +221,43 @@ def load_runs(input_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
 
         problem_rows: list[dict[str, Any]] = []
         for row in problems:
+            problem_id = str(row.get("problem_id", ""))
+            metadata = problem_metadata.get(problem_id, {})
             response_lengths = [
                 int(action.get("assistant_response_length", len(action.get("assistant_response", ""))))
                 for action in row.get("action_history", [])
                 if action.get("action") == "ask_helper"
             ]
-            option_counts = {option: int(row.get("option_counts", {}).get(option, 0)) for option in OPTIONS}
+            option_counts, unknown_options = response_option_counts(row)
             helper_requests = int(row.get("helper_requests", 0))
+            tokens_read, tokens_written, dpr_complete = interaction_effort(row)
+            passed = int(bool(row.get("passed")))
+            adapted_dpr = passed * (
+                GAMMA ** (READ_WEIGHT * tokens_read + WRITE_WEIGHT * tokens_written)
+            )
             if sum(option_counts.values()) != helper_requests:
                 warnings.append(
                     f"{path}: {row.get('problem_id')} has {helper_requests} helper requests "
-                    f"but {sum(option_counts.values())} recorded response options"
+                    f"but {sum(option_counts.values())} recoverable response options "
+                    f"({unknown_options} unknown)"
                 )
             problem_rows.append(
                 {
                     "run_id": start["run_id"],
                     "source_file": str(path),
                     "block_order": start.get("block_order", ""),
+                    "sequence": start.get("block_order", ""),
                     "problem_position": int(row.get("problem_position", row.get("problem_index", 0))),
                     "block": 1 if int(row.get("problem_index", 0)) <= expected_count / 2 else 2,
+                    "period": 1 if int(row.get("problem_index", 0)) <= expected_count / 2 else 2,
                     "condition": row.get("method"),
-                    "problem_id": row.get("problem_id", ""),
+                    "assistant_model": start.get("assistant_model", ""),
+                    "simulated_programmer_model": start.get("simulated_programmer_model", ""),
+                    "problem_id": problem_id,
                     "problem_title": row.get("problem_title", ""),
-                    "passed": int(bool(row.get("passed"))),
+                    "task_difficulty": metadata.get("task_difficulty", "unknown"),
+                    "task_source": metadata.get("task_source", "unknown"),
+                    "passed": passed,
                     "helper_requests": helper_requests,
                     "steps_used": int(row.get("steps_used", 0)),
                     "test_runs": int(row.get("test_runs", 0)),
@@ -143,6 +266,10 @@ def load_runs(input_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
                     "response_count": len(response_lengths),
                     "response_characters": sum(response_lengths),
                     "response_lengths": response_lengths,
+                    "assistant_tokens_read_proxy": tokens_read,
+                    "participant_tokens_written_proxy": tokens_written,
+                    "adapted_dpr_proxy": adapted_dpr,
+                    "dpr_measurement_complete": int(dpr_complete),
                 }
             )
 
@@ -168,7 +295,284 @@ def aggregate(rows: Iterable[dict[str, Any]]) -> dict[str, float]:
         result[option] = sum(float(row[option]) for row in selected)
     result["response_count"] = sum(float(row["response_count"]) for row in selected)
     result["response_characters"] = sum(float(row["response_characters"]) for row in selected)
+    result["assistant_tokens_read_proxy"] = sum(float(row["assistant_tokens_read_proxy"]) for row in selected)
+    result["participant_tokens_written_proxy"] = sum(float(row["participant_tokens_written_proxy"]) for row in selected)
+    result["adapted_dpr_proxy"] = sum(float(row["adapted_dpr_proxy"]) for row in selected)
+    result["dpr_incomplete_rows"] = sum(1.0 - float(row["dpr_measurement_complete"]) for row in selected)
     return result
+
+
+def condition_value(rows: Sequence[dict[str, Any]], condition: str, outcome: str) -> float:
+    chosen = [row for row in rows if row["condition"] == condition]
+    if not chosen:
+        return math.nan
+    if outcome.endswith("_share"):
+        option = outcome.removesuffix("_share")
+        denominator = sum(row["helper_requests"] for row in chosen)
+        return sum(row[option] for row in chosen) / denominator if denominator else 0.0
+    if outcome == "pass_at_1":
+        return mean([row["passed"] for row in chosen])
+    if outcome == "adapted_dpr_proxy":
+        return mean([row["adapted_dpr_proxy"] for row in chosen])
+    if outcome == "response_length_characters":
+        count = sum(row["response_count"] for row in chosen)
+        return sum(row["response_characters"] for row in chosen) / count if count else math.nan
+    return mean([row[outcome] for row in chosen])
+
+
+def clustered_bootstrap_difference(
+    runs: Sequence[dict[str, Any]],
+    outcome: str,
+    samples: int = BOOTSTRAP_SAMPLES,
+) -> tuple[float, float]:
+    """Percentile CI after resampling complete runs as the experimental unit."""
+    rng = random.Random(f"{BOOTSTRAP_SEED}:{outcome}")
+    values: list[float] = []
+    for _ in range(samples):
+        sampled = [runs[rng.randrange(len(runs))] for _ in runs]
+        rows = [row for run in sampled for row in run["problems"]]
+        empowered = condition_value(rows, "empowered_selector", outcome)
+        normal = condition_value(rows, "normal_selector", outcome)
+        if math.isfinite(empowered) and math.isfinite(normal):
+            values.append(empowered - normal)
+    if not values:
+        return math.nan, math.nan
+    values.sort()
+    low = values[int(0.025 * (len(values) - 1))]
+    high = values[int(0.975 * (len(values) - 1))]
+    return low, high
+
+
+def load_technical_failures(input_dir: Path) -> list[dict[str, Any]]:
+    """Inventory failed runs without silently mixing partial runs into estimates."""
+    failed_dir = input_dir.parent / "failed"
+    failures: list[dict[str, Any]] = []
+    for path in sorted(failed_dir.glob("*/result.jsonl")):
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        start = next((row for row in records if row.get("event") == "run_started"), {})
+        failed = next((row for row in records if row.get("event") == "run_failed"), {})
+        problems = [row for row in records if row.get("event") == "problem"]
+        error = str(failed.get("error") or "unknown failure")
+        exception_type = str(failed.get("exception_type") or failed.get("error_type") or "")
+        diagnostic = f"{exception_type} {error}".lower()
+        technical_markers = (
+            "invalid session", "devtools", "browser", "webdriver", "selenium",
+            "connection", "openrouter error", "http", "key limit", "timeout",
+            "target option not found", "could not select problem",
+        )
+        model_markers = (
+            "invalid action from llm", "returned empty content", "could not parse llm",
+            "edit_code action returned empty", "invalid json",
+        )
+        if failed.get("duration_limit_reached") is True:
+            classification = "unfinished_included_as_pass_at_1_failure"
+        elif any(marker in diagnostic for marker in technical_markers):
+            classification = "technical_failure"
+        elif any(marker in diagnostic for marker in model_markers):
+            classification = "model_failure_requires_inclusion"
+        else:
+            classification = "unclassified_requires_review"
+        failures.append(
+            {
+                "run_id": start.get("run_id") or failed.get("run_id") or path.parent.name,
+                "block_order": start.get("block_order", ""),
+                "assistant_model": start.get("assistant_model", ""),
+                "simulated_programmer_model": start.get("simulated_programmer_model", ""),
+                "completed_problem_records": len(problems),
+                "expected_problem_records": int(start.get("problem_count", 10)),
+                "classification": classification,
+                "exception_type": exception_type,
+                "error": error.replace("\n", " ")[:1000],
+                "source_file": str(path),
+            }
+        )
+    return failures
+
+
+def write_failed_run_analysis(
+    input_dir: Path,
+    output_dir: Path,
+    problem_metadata: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    """Write a separate failure analysis without mixing it into completed runs."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    ledger = load_technical_failures(input_dir)
+    by_source = {item["source_file"]: item for item in ledger}
+    problem_rows: list[dict[str, Any]] = []
+
+    for source_file, ledger_row in by_source.items():
+        path = Path(source_file)
+        records = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        start = next((row for row in records if row.get("event") == "run_started"), {})
+        observed = [row for row in records if row.get("event") == "problem"]
+        expected = int(start.get("problem_count") or ledger_row["expected_problem_records"])
+        selected_ids = list(start.get("selected_problem_ids") or [])
+        observed_positions = {
+            int(row.get("problem_position", row.get("problem_index", 0)))
+            for row in observed
+        }
+        include_unfinished = ledger_row["classification"] in {
+            "unfinished_included_as_pass_at_1_failure",
+            "model_failure_requires_inclusion",
+        }
+
+        for row in observed:
+            position = int(row.get("problem_position", row.get("problem_index", 0)))
+            option_counts, unknown_options = response_option_counts(row)
+            problem_id = str(row.get("problem_id") or "")
+            problem_rows.append(
+                {
+                    "run_id": ledger_row["run_id"],
+                    "classification": ledger_row["classification"],
+                    "source_file": source_file,
+                    "block_order": start.get("block_order", ""),
+                    "problem_position": position,
+                    "condition": row.get("method", ""),
+                    "problem_id": problem_id,
+                    "task_difficulty": problem_metadata.get(problem_id, {}).get(
+                        "task_difficulty", "unknown"
+                    ),
+                    "observed": 1,
+                    "unfinished_imputed_failure": 0,
+                    "included_in_failure_pass_at_1": int(include_unfinished),
+                    "passed": int(bool(row.get("passed"))),
+                    "helper_requests": int(row.get("helper_requests", 0)),
+                    **option_counts,
+                    "unknown_response_type": unknown_options,
+                }
+            )
+
+        if include_unfinished:
+            for position in range(1, expected + 1):
+                if position in observed_positions:
+                    continue
+                problem_id = (
+                    str(selected_ids[position - 1])
+                    if position <= len(selected_ids)
+                    else f"unfinished_position_{position}"
+                )
+                condition = (
+                    start.get("set_1_method", "")
+                    if position <= expected / 2
+                    else start.get("set_2_method", "")
+                )
+                problem_rows.append(
+                    {
+                        "run_id": ledger_row["run_id"],
+                        "classification": ledger_row["classification"],
+                        "source_file": source_file,
+                        "block_order": start.get("block_order", ""),
+                        "problem_position": position,
+                        "condition": condition,
+                        "problem_id": problem_id,
+                        "task_difficulty": problem_metadata.get(problem_id, {}).get(
+                            "task_difficulty", "unknown"
+                        ),
+                        "observed": 0,
+                        "unfinished_imputed_failure": 1,
+                        "included_in_failure_pass_at_1": 1,
+                        "passed": 0,
+                        "helper_requests": "",
+                        **{option: "" for option in OPTIONS},
+                        "unknown_response_type": "",
+                    }
+                )
+
+    ledger_fields = list(ledger[0]) if ledger else [
+        "run_id", "classification", "source_file"
+    ]
+    write_csv(output_dir / "failed_runs.csv", ledger, ledger_fields)
+    problem_fields = [
+        "run_id", "classification", "source_file", "block_order",
+        "problem_position", "condition", "problem_id", "task_difficulty",
+        "observed", "unfinished_imputed_failure",
+        "included_in_failure_pass_at_1", "passed", "helper_requests",
+        *OPTIONS, "unknown_response_type",
+    ]
+    write_csv(output_dir / "failure_problem_level.csv", problem_rows, problem_fields)
+
+    included = [
+        row for row in problem_rows if row["included_in_failure_pass_at_1"] == 1
+    ]
+    condition_summary = []
+    for condition in CONDITIONS:
+        rows = [row for row in included if row["condition"] == condition]
+        passed = sum(int(row["passed"]) for row in rows)
+        condition_summary.append(
+            {
+                "condition": condition,
+                "problem_outcomes": len(rows),
+                "passed": passed,
+                "failed": len(rows) - passed,
+                "pass_at_1": passed / len(rows) if rows else None,
+                "observed_outcomes": sum(int(row["observed"]) for row in rows),
+                "unfinished_counted_as_failure": sum(
+                    int(row["unfinished_imputed_failure"]) for row in rows
+                ),
+            }
+        )
+    write_csv(
+        output_dir / "failure_condition_summary.csv",
+        condition_summary,
+        list(condition_summary[0]),
+    )
+
+    classifications = Counter(row["classification"] for row in ledger)
+    summary = {
+        "failed_run_count": len(ledger),
+        "classification_counts": dict(classifications),
+        "technical_runs_excluded_from_performance": classifications.get(
+            "technical_failure", 0
+        ),
+        "nontechnical_failure_problem_outcomes": len(included),
+        "nontechnical_failure_passed": sum(int(row["passed"]) for row in included),
+        "nontechnical_failure_failed": sum(
+            1 - int(row["passed"]) for row in included
+        ),
+        "unfinished_counted_as_pass_at_1_failure": sum(
+            int(row["unfinished_imputed_failure"]) for row in included
+        ),
+        "by_condition": condition_summary,
+    }
+    (output_dir / "summary.json").write_text(
+        json.dumps(json_safe(summary), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    report = [
+        "# Empowerment study: failed-run analysis",
+        "",
+        f"Failed runs recorded: **{len(ledger)}**.",
+        f"Genuine technical failures excluded from performance calculations: "
+        f"**{summary['technical_runs_excluded_from_performance']}**.",
+        f"Unfinished tasks counted as Pass@1 failures in nontechnical failed runs: "
+        f"**{summary['unfinished_counted_as_pass_at_1_failure']}**.",
+        "",
+        "## Nontechnical failed-run Pass@1 accounting",
+        "",
+        "| Condition | Outcomes | Passed | Failed | Pass@1 | Unfinished failures |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for row in condition_summary:
+        rate = "NA" if row["pass_at_1"] is None else f"{row['pass_at_1']:.1%}"
+        report.append(
+            f"| {row['condition']} | {row['problem_outcomes']} | "
+            f"{row['passed']} | {row['failed']} | {rate} | "
+            f"{row['unfinished_counted_as_failure']} |"
+        )
+    report.extend(
+        [
+            "",
+            "Technical crashes are listed in `failed_runs.csv`. Their partial task "
+            "records are retained in `failure_problem_level.csv` for audit, but are "
+            "not converted into model-performance outcomes.",
+        ]
+    )
+    (output_dir / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    return summary
 
 
 def exact_balanced_randomization_test(
@@ -244,6 +648,28 @@ def make_option_share_statistic(
     return statistic
 
 
+def make_mean_statistic(
+    runs: Sequence[dict[str, Any]], metric: str
+) -> Callable[[Sequence[bool]], float]:
+    block_values = [
+        {
+            block: [row[metric] for row in run["problems"] if row["block"] == block]
+            for block in (1, 2)
+        }
+        for run in runs
+    ]
+
+    def statistic(assignments: Sequence[bool]) -> float:
+        empowered: list[float] = []
+        normal: list[float] = []
+        for index, empowered_is_block_1 in enumerate(assignments):
+            empowered.extend(block_values[index][1 if empowered_is_block_1 else 2])
+            normal.extend(block_values[index][2 if empowered_is_block_1 else 1])
+        return mean(empowered) - mean(normal)
+
+    return statistic
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: Sequence[str]) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
@@ -268,14 +694,25 @@ def json_safe(value: Any) -> Any:
 
 def main() -> None:
     args = parse_args()
-    runs, warnings = load_runs(args.input)
+    problem_metadata = load_problem_metadata(Path("problems"))
+    runs, warnings = load_runs(args.input, problem_metadata)
+    technical_failures = load_technical_failures(args.input)
+    failure_output = args.output.parent / "failed_runs"
+    failure_summary = write_failed_run_analysis(
+        args.input,
+        failure_output,
+        problem_metadata,
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     problems = [row for run in runs for row in run["problems"]]
 
     problem_fields = [
-        "run_id", "source_file", "block_order", "problem_position", "block", "condition",
-        "problem_id", "problem_title", "passed", "helper_requests", "steps_used", "test_runs",
+        "run_id", "source_file", "block_order", "sequence", "problem_position", "block", "period",
+        "condition", "assistant_model", "simulated_programmer_model", "problem_id", "problem_title",
+        "task_difficulty", "task_source", "passed", "helper_requests", "steps_used", "test_runs",
         "duration_seconds", *OPTIONS, "response_count", "response_characters",
+        "assistant_tokens_read_proxy", "participant_tokens_written_proxy", "adapted_dpr_proxy",
+        "dpr_measurement_complete",
     ]
     write_csv(args.output / "problem_level.csv", problems, problem_fields)
 
@@ -292,6 +729,11 @@ def main() -> None:
                     "problems": len(rows),
                     **totals,
                     "success_rate": totals["passed"] / len(rows),
+                    "adapted_dpr_proxy_mean": totals["adapted_dpr_proxy"] / len(rows),
+                    "adapted_dpr_proxy_se": standard_error([row["adapted_dpr_proxy"] for row in rows]),
+                    "assistant_tokens_read_proxy": totals["assistant_tokens_read_proxy"],
+                    "participant_tokens_written_proxy": totals["participant_tokens_written_proxy"],
+                    "dpr_incomplete_rows": int(totals["dpr_incomplete_rows"]),
                     "mean_response_characters": (
                         totals["response_characters"] / totals["response_count"]
                         if totals["response_count"] else math.nan
@@ -301,6 +743,8 @@ def main() -> None:
     run_condition_fields = [
         "run_id", "block_order", "condition", "problems", *COUNT_METRICS, *OPTIONS,
         "response_count", "response_characters", "success_rate", "mean_response_characters",
+        "adapted_dpr_proxy_mean", "adapted_dpr_proxy_se", "assistant_tokens_read_proxy",
+        "participant_tokens_written_proxy", "dpr_incomplete_rows",
     ]
     write_csv(args.output / "run_condition_summary.csv", run_condition_rows, run_condition_fields)
 
@@ -319,6 +763,10 @@ def main() -> None:
                 "success_rate": successes / len(rows),
                 "success_rate_ci95_low": low,
                 "success_rate_ci95_high": high,
+                "success_rate_run_cluster_se": standard_error([
+                    mean([problem["passed"] for problem in run["problems"] if problem["condition"] == condition])
+                    for run in runs
+                ]),
                 "helper_requests": int(totals["helper_requests"]),
                 "helper_requests_mean_per_problem": mean([row["helper_requests"] for row in rows]),
                 "helper_requests_median_per_problem": median([row["helper_requests"] for row in rows]),
@@ -328,6 +776,11 @@ def main() -> None:
                 "response_length_mean_characters": mean(lengths),
                 "response_length_sd_characters": sample_sd(lengths),
                 "response_length_median_characters": median(lengths),
+                "adapted_dpr_proxy_mean": mean([row["adapted_dpr_proxy"] for row in rows]),
+                "adapted_dpr_proxy_se": standard_error([row["adapted_dpr_proxy"] for row in rows]),
+                "assistant_tokens_read_proxy": int(totals["assistant_tokens_read_proxy"]),
+                "participant_tokens_written_proxy": int(totals["participant_tokens_written_proxy"]),
+                "dpr_incomplete_rows": int(totals["dpr_incomplete_rows"]),
                 **{option: int(totals[option]) for option in OPTIONS},
             }
         )
@@ -361,6 +814,18 @@ def main() -> None:
                 "enumerated_balanced_assignments": assignments,
             }
         )
+    observed, p_value, assignments = exact_balanced_randomization_test(
+        runs, make_mean_statistic(runs, "adapted_dpr_proxy")
+    )
+    test_rows.append(
+        {
+            "outcome": "adapted_dpr_proxy",
+            "effect_definition": "mean empowered adapted-DPR proxy minus normal adapted-DPR proxy",
+            "observed_effect": observed,
+            "exact_two_sided_p": p_value,
+            "enumerated_balanced_assignments": assignments,
+        }
+    )
     write_csv(args.output / "exact_randomization_tests.csv", test_rows, list(test_rows[0]))
 
     by_problem_rows: list[dict[str, Any]] = []
@@ -385,15 +850,85 @@ def main() -> None:
             )
     write_csv(args.output / "problem_condition_summary.csv", by_problem_rows, list(by_problem_rows[0]))
 
+    grouped_rows: list[dict[str, Any]] = []
+    for grouping in ("assistant_model", "simulated_programmer_model", "task_difficulty", "task_source"):
+        for group_value in sorted({str(row[grouping]) for row in problems}):
+            for condition in CONDITIONS:
+                rows = [
+                    row for row in problems
+                    if str(row[grouping]) == group_value and row["condition"] == condition
+                ]
+                if not rows:
+                    continue
+                helpers = sum(row["helper_requests"] for row in rows)
+                grouped_rows.append(
+                    {
+                        "grouping": grouping,
+                        "group": group_value,
+                        "condition": condition,
+                        "problem_rollouts": len(rows),
+                        "passed": sum(row["passed"] for row in rows),
+                        "pass_at_1": mean([row["passed"] for row in rows]),
+                        "adapted_dpr_proxy_mean": mean([row["adapted_dpr_proxy"] for row in rows]),
+                        "helper_requests_mean": mean([row["helper_requests"] for row in rows]),
+                        **{
+                            f"{option}_percentage": (
+                                100 * sum(row[option] for row in rows) / helpers if helpers else 0.0
+                            )
+                            for option in OPTIONS
+                        },
+                    }
+                )
+    write_csv(args.output / "grouped_results.csv", grouped_rows, list(grouped_rows[0]))
+
     normal = next(row for row in condition_rows if row["condition"] == "normal_selector")
     empowered = next(row for row in condition_rows if row["condition"] == "empowered_selector")
     test_lookup = {row["outcome"]: row for row in test_rows}
+
+    ellis_outcomes = [
+        ("pass_at_1", "Pass@1", "passed"),
+        ("concept_suggestion_share", "Concept-suggestion share", "concept_suggestion_share"),
+        ("code_suggestion_share", "Code-suggestion share", "code_suggestion_share"),
+        ("direct_code_share", "Direct-code share", "direct_code_share"),
+        ("adapted_dpr_proxy", "Adapted DPR proxy", "adapted_dpr_proxy"),
+        ("helper_requests", "Helper requests per problem", "helper_requests"),
+        ("steps_used", "Steps per problem", "steps_used"),
+        ("duration_seconds", "Seconds per problem", "duration_seconds"),
+        ("response_length_characters", "Characters per helper response", None),
+    ]
+    ellis_rows: list[dict[str, Any]] = []
+    for outcome, label, p_lookup in ellis_outcomes:
+        normal_value = condition_value(problems, "normal_selector", outcome)
+        empowered_value = condition_value(problems, "empowered_selector", outcome)
+        ci_low, ci_high = clustered_bootstrap_difference(runs, outcome)
+        test = test_lookup.get(p_lookup or "", {})
+        ellis_rows.append(
+            {
+                "outcome": outcome,
+                "label": label,
+                "normal": normal_value,
+                "empowered": empowered_value,
+                "difference_empowered_minus_normal": empowered_value - normal_value,
+                "difference_ci95_low_run_cluster_bootstrap": ci_low,
+                "difference_ci95_high_run_cluster_bootstrap": ci_high,
+                "exact_randomization_p": test.get("exact_two_sided_p"),
+            }
+        )
+    write_csv(args.output / "ellis_aligned_effects.csv", ellis_rows, list(ellis_rows[0]))
+
+    ellis_lookup = {row["outcome"]: row for row in ellis_rows}
+    pass_effect = ellis_lookup["pass_at_1"]
+    dpr_effect = ellis_lookup["adapted_dpr_proxy"]
     report = [
         "# Empowerment study: completed-run analysis",
         "",
         f"Analyzed **{len(runs)} completed runs** and **{len(problems)} problem attempts**. "
         f"There were {sum(run['block_order'] == 'AB' for run in runs)} AB and "
         f"{sum(run['block_order'] == 'BA' for run in runs)} BA assignments.",
+        f"A separate failed-run analysis contains **{len(technical_failures)} failed runs**. "
+        "They are not mixed into these completed-run estimates.",
+        f"See `{failure_output}/report.md` for technical failures and explicit "
+        "unfinished-as-failure accounting.",
         "",
         "## Main descriptive results",
         "",
@@ -427,33 +962,57 @@ def main() -> None:
         "Success-rate Wilson 95% intervals: "
         f"normal {normal['success_rate_ci95_low']:.1%}–{normal['success_rate_ci95_high']:.1%}; "
         f"empowered {empowered['success_rate_ci95_low']:.1%}–{empowered['success_rate_ci95_high']:.1%}.",
+        "Run-cluster bootstrap 95% CI for the Pass@1 difference "
+        f"(empowered − normal): {pass_effect['difference_ci95_low_run_cluster_bootstrap']:+.1%} to "
+        f"{pass_effect['difference_ci95_high_run_cluster_bootstrap']:+.1%}.",
         "",
         "## Assistant intervention choices",
         "",
-        "| Choice | Normal | Empowered | Share difference | Exact p |",
+        "| Choice | Normal | Empowered | Share difference (95% CI) | Exact p |",
         "|---|---:|---:|---:|---:|",
     ]
     for option in OPTIONS:
         normal_share = normal[option] / normal["helper_requests"] if normal["helper_requests"] else 0
         empowered_share = empowered[option] / empowered["helper_requests"] if empowered["helper_requests"] else 0
         test = test_lookup[f"{option}_share"]
+        effect = ellis_lookup[f"{option}_share"]
         report.append(
             f"| {option} | {normal[option]} ({normal_share:.1%}) | "
             f"{empowered[option]} ({empowered_share:.1%}) | "
-            f"{test['observed_effect']:+.1%} | {test['exact_two_sided_p']:.3f} |"
+            f"{test['observed_effect']:+.1%} "
+            f"({effect['difference_ci95_low_run_cluster_bootstrap']:+.1%} to "
+            f"{effect['difference_ci95_high_run_cluster_bootstrap']:+.1%}) | "
+            f"{test['exact_two_sided_p']:.3f} |"
         )
     report.extend(
         [
             "",
+            "## Ellis-aligned assistance-efficiency metric",
+            "",
+            f"Adapted DPR proxy: normal {dpr_effect['normal']:.4f}, empowered {dpr_effect['empowered']:.4f}, "
+            f"difference {dpr_effect['difference_empowered_minus_normal']:+.4f} "
+            f"(run-cluster bootstrap 95% CI {dpr_effect['difference_ci95_low_run_cluster_bootstrap']:+.4f} to "
+            f"{dpr_effect['difference_ci95_high_run_cluster_bootstrap']:+.4f}; exact p="
+            f"{dpr_effect['exact_randomization_p']:.3f}).",
+            "",
+            "The proxy follows Ellis et al.'s gamma=0.999, read-weight=0.1, and write-weight=0.5, but uses a "
+            "frozen dependency-free lexical token counter. Historical direct-code responses did not retain the "
+            "full inserted completion in Selenium action history, so this value is not an exact reproduction of DPR.",
+            "",
+            "Acceptance rate is not reported because this interface did not record an explicit accept/reject action. "
+            "A helper request is not treated as acceptance.",
+            "",
             "## Interpretation limits",
             "",
             "These are exploratory pilot results. The exact test treats the randomized AB/BA run assignment "
-            "as the experimental unit and enumerates all balanced assignments. With only six runs, p-values "
+            f"as the experimental unit and enumerates all balanced assignments. With only {len(runs)} runs, p-values "
             "are coarse and statistical power is low. Problem rows are repeated simulations from the same model, "
             "not 60 independent human participants. Do not interpret a non-significant result as equivalence.",
             "",
             "The condition is assigned by five-problem block, so task difficulty and period/order effects must be "
             "kept in the analysis. The problem-by-condition CSV is provided to diagnose those effects.",
+            "Performance preservation is not claimed: no noninferiority margin was preregistered, and a "
+            "non-significant difference is not evidence of equivalence.",
         ]
     )
     (args.output / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
@@ -463,6 +1022,21 @@ def main() -> None:
         "assignments": dict(Counter(run["block_order"] for run in runs)),
         "conditions": condition_rows,
         "exact_randomization_tests": test_rows,
+        "ellis_aligned_effects": ellis_rows,
+        "failed_run_analysis": {
+            "output_directory": str(failure_output),
+            **failure_summary,
+        },
+        "acceptance_rate": {"available": False, "reason": "No explicit accept/reject action was recorded."},
+        "dpr": {
+            "exact_available": False,
+            "proxy_reported": True,
+            "gamma": GAMMA,
+            "read_weight": READ_WEIGHT,
+            "write_weight": WRITE_WEIGHT,
+            "tokenizer": "regex lexical proxy: \\w+|[^\\w\\s]",
+        },
+        "noninferiority": {"performed": False, "reason": "No preregistered margin."},
         "warnings": warnings,
     }
     (args.output / "summary.json").write_text(
@@ -472,6 +1046,7 @@ def main() -> None:
     print(f"Analyzed {len(runs)} completed runs ({len(problems)} problem attempts).")
     print(f"Report: {args.output / 'report.md'}")
     print(f"Tidy data: {args.output / 'problem_level.csv'}")
+    print(f"Failed-run report: {failure_output / 'report.md'}")
     if warnings:
         print(f"Warnings: {len(warnings)} (see summary.json)")
 

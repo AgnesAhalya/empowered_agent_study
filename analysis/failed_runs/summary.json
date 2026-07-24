@@ -1,0 +1,32 @@
+{
+  "failed_run_count": 7,
+  "classification_counts": {
+    "unfinished_included_as_pass_at_1_failure": 3,
+    "technical_failure": 4
+  },
+  "technical_runs_excluded_from_performance": 4,
+  "nontechnical_failure_problem_outcomes": 30,
+  "nontechnical_failure_passed": 21,
+  "nontechnical_failure_failed": 9,
+  "unfinished_counted_as_pass_at_1_failure": 5,
+  "by_condition": [
+    {
+      "condition": "normal_selector",
+      "problem_outcomes": 15,
+      "passed": 15,
+      "failed": 0,
+      "pass_at_1": 1.0,
+      "observed_outcomes": 15,
+      "unfinished_counted_as_failure": 0
+    },
+    {
+      "condition": "empowered_selector",
+      "problem_outcomes": 15,
+      "passed": 6,
+      "failed": 9,
+      "pass_at_1": 0.4,
+      "observed_outcomes": 10,
+      "unfinished_counted_as_failure": 5
+    }
+  ]
+}

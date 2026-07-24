@@ -1,6 +1,7 @@
 import csv
 import json
 import re
+import sys
 import time
 import threading
 import uuid
@@ -46,6 +47,12 @@ OPTION_ORDER = [
 
 HEADERLESS_COMPLETION_FIELDS = COMPLETION_FIELDS
 EVENT_LOG_LOCK = threading.Lock()
+COMPLETION_LOG_LOCK = threading.Lock()
+
+# Raw model responses can legitimately exceed Python's conservative 128 KiB
+# CSV parser default. Without this, the response is saved successfully and the
+# subsequent statistics read crashes the /complete request.
+csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
 
 
 def log_experiment_event(
@@ -182,36 +189,91 @@ def _matches_filter(row_value: Optional[object], wanted_value: Optional[str]) ->
     return str(row_value or "").strip() == str(wanted_value).strip()
 
 
+def _safe_filename_part(value: Optional[object]) -> str:
+    text = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(value or "unknown")).strip("._")
+    return text[:100] or "unknown"
+
+
 def log_completion(
     req: CompletionRequest,
     suggestion: str,
     metrics: dict,
     selected_option: str,
     raw_response: str = "",
+    provider_audit: Optional[dict] = None,
 ):
     path = LOGS_DIR / "completion_logs.csv"
     should_write_header = _file_is_empty(path)
 
     clean_selected_option = canonical_option(selected_option) or selected_option
 
-    with path.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=COMPLETION_FIELDS)
+    with COMPLETION_LOG_LOCK:
+        with path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=COMPLETION_FIELDS)
 
-        if should_write_header:
-            writer.writeheader()
+            if should_write_header:
+                writer.writeheader()
 
-        writer.writerow(
-            {
-                "timestamp": int(time.time()),
-                "participant_id": req.participant_id,
-                "problem_id": req.problem_id,
-                "method": req.method,
-                "selected_option": clean_selected_option,
-                "model": OPENROUTER_MODEL,
-                "suggestion_length": metrics["suggestion_length"],
-                "suggestion": suggestion,
-                "raw_response": raw_response,
-            }
+            writer.writerow(
+                {
+                    "timestamp": int(time.time()),
+                    "participant_id": req.participant_id,
+                    "problem_id": req.problem_id,
+                    "method": req.method,
+                    "selected_option": clean_selected_option,
+                    "model": OPENROUTER_MODEL,
+                    "suggestion_length": metrics["suggestion_length"],
+                    "suggestion": suggestion,
+                    "raw_response": raw_response,
+                }
+            )
+
+    raw_payload = {
+        "schema_version": 1,
+        "event_type": "raw_helper_response",
+        "server_timestamp": time.time(),
+        "server_timestamp_iso": datetime.now().astimezone().isoformat(),
+        "participant_id": req.participant_id,
+        "session_id": req.session_id,
+        "problem_id": req.problem_id,
+        "method": req.method,
+        "phase": req.phase,
+        "task_position": req.task_position,
+        "model": OPENROUTER_MODEL,
+        "selected_option": clean_selected_option,
+        "suggestion": suggestion,
+        "suggestion_length": metrics["suggestion_length"],
+        "raw_response": raw_response,
+        "provider_audit": provider_audit or {},
+        "usage": (provider_audit or {}).get("usage"),
+        "cost": (provider_audit or {}).get("cost"),
+        "cost_details": (provider_audit or {}).get("cost_details"),
+        "prompt_tokens": (provider_audit or {}).get("prompt_tokens"),
+        "completion_tokens": (provider_audit or {}).get("completion_tokens"),
+        "total_tokens": (provider_audit or {}).get("total_tokens"),
+    }
+    # raw_path = LOGS_DIR / "raw_helper_responses.jsonl"
+    # raw_line = json.dumps(raw_payload, ensure_ascii=False, default=str) + "\n"
+    with EVENT_LOG_LOCK:
+        # with raw_path.open("a", encoding="utf-8") as f:
+        #     f.write(raw_line)
+
+        raw_dir = LOGS_DIR / "raw_responses"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S_%f%z")
+        filename = "_".join(
+            [
+                timestamp,
+                _safe_filename_part(OPENROUTER_MODEL),
+                _safe_filename_part(req.participant_id),
+                _safe_filename_part(req.problem_id),
+                _safe_filename_part(req.method),
+                uuid.uuid4().hex[:8],
+            ]
+        ) + ".json"
+        (raw_dir / filename).write_text(
+            json.dumps(raw_payload, indent=2, ensure_ascii=False, default=str) + "\n",
+            encoding="utf-8",
         )
 
 

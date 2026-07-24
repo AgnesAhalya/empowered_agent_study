@@ -6,6 +6,8 @@ import random
 import re
 import time
 import traceback
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,6 +21,11 @@ OPTION_KEYS = ["concept_suggestion", "code_suggestion", "direct_code"]
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_PROBLEM_COUNT = 10
 PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
+EXPECTED_SERVER_REVISION = "20260723_empowered_learning_v5"
+
+
+class DurationLimitReached(RuntimeError):
+    """Raised when a run cannot complete all problems within its time limit."""
 
 
 def is_browser_disconnect(exc: Exception) -> bool:
@@ -51,6 +58,7 @@ def is_recoverable_problem_error(exc: Exception) -> bool:
             "could not apply assistant condition",
             "condition assignment mismatch",
             "could not obtain a valid llm decision",
+            "helper request failed",
             "timed out",
             "timeout",
         )
@@ -78,7 +86,12 @@ def parse_args() -> argparse.Namespace:
         ),
     )
 
-    parser.add_argument("--max-steps", type=int, default=30)
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=30,
+        help="Maximum simulated-programmer actions per problem (default: 30).",
+    )
     parser.add_argument(
         "--decision-attempts",
         type=int,
@@ -98,7 +111,7 @@ def parse_args() -> argparse.Namespace:
         "--duration-minutes",
         type=float,
         default=0,
-        help="Maximum duration for the complete experiment. 0 disables the time limit.",
+        help="Maximum duration for each ten-problem run. 0 disables the time limit.",
     )
     parser.add_argument("--browser", default="chrome", choices=["chrome", "firefox"])
     parser.add_argument("--headless", action="store_true")
@@ -115,6 +128,32 @@ def with_llm_study_mode(url: str, run_id: str, block_order: str) -> str:
     return urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
     )
+
+
+def verify_server_revision(study_url: str) -> None:
+    """Fail before data collection when localhost serves stale experiment code."""
+    parts = urlsplit(study_url)
+    health_url = urlunsplit(
+        (parts.scheme, parts.netloc, "/health", "", "")
+    )
+    try:
+        with urlopen(health_url, timeout=5) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, HTTPError, URLError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            f"Experiment backend is not ready at {health_url}. "
+            "Restart it with `uvicorn app.main:app --reload`, wait for startup, "
+            "and rerun the experiment."
+        ) from exc
+
+    actual = payload.get("experiment_revision") if isinstance(payload, dict) else None
+    if actual != EXPECTED_SERVER_REVISION:
+        raise RuntimeError(
+            "The experiment backend is stale. "
+            f"Expected revision {EXPECTED_SERVER_REVISION!r}, got {actual!r}. "
+            "Stop every old uvicorn process and restart with "
+            "`uvicorn app.main:app --reload`."
+        )
 
 
 def safe_filename_part(value: Any) -> str:
@@ -335,6 +374,7 @@ def run_problem(
         result_summary = ""
         selected_option = ""
         assistant_response = ""
+        raw_helper_response = ""
         test_result: Optional[Dict[str, Any]] = None
 
         try:
@@ -345,6 +385,7 @@ def run_problem(
 
             elif action == "ask_helper":
                 assistant_response = ui.ask_helper()
+                raw_helper_response = ui.raw_helper_response()
                 helper_requests += 1
                 action_counts["ask_helper"] += 1
 
@@ -405,6 +446,8 @@ def run_problem(
                 "code": decision.get("code", "") if action == "edit_code" else "",
                 "assistant_response": assistant_response,
                 "assistant_response_length": len(assistant_response),
+                "raw_helper_response": raw_helper_response,
+                "raw_helper_response_length": len(raw_helper_response),
                 "test_result": test_result,
                 "state_before_action": state,
                 "result": result_summary,
@@ -616,6 +659,23 @@ def run_single_experiment(
                 f"passed={summary.get('passed')}"
             )
 
+        duration_limit_reached = bool(
+            deadline is not None and time.monotonic() >= deadline
+        ) or any(
+            summary.get("stopped_reason") == "duration_limit_reached"
+            for summary in summaries
+        )
+        if duration_limit_reached:
+            raise DurationLimitReached(
+                "Duration limit reached before the complete ten-problem protocol "
+                f"finished ({len(summaries)}/{EXPECTED_PROBLEM_COUNT} problem records)."
+            )
+        if len(summaries) != EXPECTED_PROBLEM_COUNT:
+            raise RuntimeError(
+                "Incomplete run cannot be classified as successful: "
+                f"expected {EXPECTED_PROBLEM_COUNT} problem records, found {len(summaries)}."
+            )
+
         overall_option_counts = empty_option_counts()
         for summary in summaries:
             add_option_counts(overall_option_counts, summary.get("option_counts") or {})
@@ -646,9 +706,7 @@ def run_single_experiment(
             "problem_ids": problem_ids,
             "overall_option_counts": overall_option_counts,
             "condition_results": summarize_conditions(summaries),
-            "duration_limit_reached": bool(
-                deadline is not None and time.monotonic() >= deadline
-            ),
+            "duration_limit_reached": False,
             "elapsed_seconds": round(time.monotonic() - run_started_monotonic, 2),
             "run_folder": str(final_run_dir),
         }
@@ -662,26 +720,32 @@ def run_single_experiment(
             f"{participant_id}_{start_stamp}_to_{end_stamp}_failed"
         )
         failure_traceback = traceback.format_exc()
-        write_jsonl(
-            jsonl_path,
-            {
-                "event": "run_failed",
-                "run_id": run_id,
-                "participant_id": participant_id,
-                "run_number": run_number,
-                "block_order": block_order,
-                "finished_at": now_iso(),
-                "error": str(exc),
-                "exception_type": type(exc).__name__,
-                "traceback": failure_traceback,
-                "completed_problems": len(summaries),
-                "browser_restarts": browser_restarts,
-                "problem_retries_used": problem_retries_used,
-                "simulated_programmer_raw_logs": "llm_raw_runs",
-                "run_folder": str(final_run_dir),
-            },
-        )
-        raise
+        failure_result = {
+            "event": "run_failed",
+            "run_id": run_id,
+            "participant_id": participant_id,
+            "run_number": run_number,
+            "block_order": block_order,
+            "finished_at": now_iso(),
+            "error": str(exc),
+            "exception_type": type(exc).__name__,
+            "failure_reason": (
+                "duration_limit_reached"
+                if isinstance(exc, DurationLimitReached)
+                else "exception"
+            ),
+            "duration_limit_reached": isinstance(exc, DurationLimitReached),
+            "traceback": failure_traceback,
+            "completed_problems": len(summaries),
+            "browser_restarts": browser_restarts,
+            "problem_retries_used": problem_retries_used,
+            "simulated_programmer_raw_logs": "llm_raw_runs",
+            "run_folder": str(final_run_dir),
+        }
+        write_jsonl(jsonl_path, failure_result)
+        # Preserve the failed run and allow the remaining planned runs to
+        # continue. KeyboardInterrupt/SystemExit are not caught by this block.
+        return failure_result
     finally:
         if ui is not None:
             try:
@@ -702,12 +766,16 @@ def main() -> None:
     args = parse_args()
     if args.runs < 1:
         raise ValueError("--runs must be at least 1")
+    if args.max_steps < 1:
+        raise ValueError("--max-steps must be at least 1")
     if args.decision_attempts < 1:
         raise ValueError("--decision-attempts must be at least 1")
     if args.problem_retries < 0:
         raise ValueError("--problem-retries cannot be negative")
     if args.duration_minutes < 0:
         raise ValueError("--duration-minutes cannot be negative")
+
+    verify_server_revision(args.url)
 
     agent = LLMHumanAgent.from_env(
         args.env,
@@ -716,9 +784,9 @@ def main() -> None:
     assignments = generate_run_assignments(args.runs)
     print(f"Planned block assignments: {assignments}")
 
-    completed: List[Dict[str, Any]] = []
+    results: List[Dict[str, Any]] = []
     for run_number, block_order in enumerate(assignments, start=1):
-        completed.append(
+        results.append(
             run_single_experiment(
                 args=args,
                 agent=agent,
@@ -728,7 +796,12 @@ def main() -> None:
             )
         )
 
-    print(f"\nCompleted {len(completed)}/{args.runs} runs.")
+    completed_count = sum(result.get("event") == "run_finished" for result in results)
+    failed_count = sum(result.get("event") == "run_failed" for result in results)
+    print(
+        f"\nCompleted {completed_count}/{args.runs} runs successfully; "
+        f"{failed_count} run(s) failed."
+    )
 
 
 if __name__ == "__main__":
