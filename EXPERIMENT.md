@@ -111,7 +111,11 @@ python selenium_human/run_llm_human_experiment.py \
 - `--problem-retries` retries recoverable UI-state, condition-assignment, and
   exhausted decision-generation errors without retrying configuration or
   authentication errors.
-- `--duration-minutes` applies separately to each run; `0` disables the limit.
+- `--duration-minutes` is the total problem-solving budget for one run. It is
+  divided evenly across the selected problems. For example, `10` minutes with
+  ten problems gives each problem a one-minute limit. A problem that exceeds
+  its limit is recorded as failed with `stopped_reason=duration_limit_reached`,
+  and the runner continues to the next problem. `0` disables the limit.
 - There is no user-facing condition parameter.
 
 ## Results Storage

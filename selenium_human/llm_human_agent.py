@@ -187,7 +187,12 @@ class LLMHumanAgent:
             )
         )
 
-    def decide(self, state: Dict[str, Any], history: List[Dict[str, Any]]) -> Dict[str, str]:
+    def decide(
+        self,
+        state: Dict[str, Any],
+        history: List[Dict[str, Any]],
+        deadline: Optional[float] = None,
+    ) -> Dict[str, str]:
         last_action = history[-1].get("action") if history else None
 
         # Deterministic decisions do not need an LLM call or retry.
@@ -205,6 +210,14 @@ class LLMHumanAgent:
         last_raw_text = ""
 
         for attempt in range(1, self.config.decision_attempts + 1):
+            remaining_seconds = (
+                deadline - time.monotonic()
+                if deadline is not None
+                else None
+            )
+            if remaining_seconds is not None and remaining_seconds <= 0:
+                raise TimeoutError("Problem duration limit reached")
+
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_message},
@@ -248,7 +261,11 @@ class LLMHumanAgent:
                         "X-OpenRouter-Title": "Soft Empower LLM Human Selenium Runner",
                     },
                     json=payload,
-                    timeout=90,
+                    timeout=(
+                        min(90, max(0.001, remaining_seconds))
+                        if remaining_seconds is not None
+                        else 90
+                    ),
                 )
                 status_code = response.status_code
                 response_body = response.text
@@ -312,9 +329,17 @@ class LLMHumanAgent:
                     parsed_decision=parsed_decision,
                     error=last_error,
                 )
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError("Problem duration limit reached") from exc
                 if attempt >= self.config.decision_attempts:
                     break
-                time.sleep(min(2 ** (attempt - 1), 4))
+                retry_delay = min(2 ** (attempt - 1), 4)
+                if deadline is not None:
+                    retry_delay = min(
+                        retry_delay,
+                        max(0, deadline - time.monotonic()),
+                    )
+                time.sleep(retry_delay)
 
         raise RuntimeError(
             "Could not obtain a valid LLM decision after "

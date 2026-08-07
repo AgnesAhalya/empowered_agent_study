@@ -1,0 +1,22 @@
+assistant_model,simulated_programmer_models,completed_runs,outcome,label,normal,empowered,difference_empowered_minus_normal,difference_ci95_low_run_cluster_bootstrap,difference_ci95_high_run_cluster_bootstrap
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,passed,Pass@1,0.8,0.8142857142857143,0.014285714285714235,-0.1428571428571429,0.18571428571428572
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,helper_requests,Helper requests per problem,0.5285714285714286,0.5428571428571428,0.014285714285714235,-0.48571428571428577,0.5142857142857142
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,steps_used,Steps per problem,3.142857142857143,3.2857142857142856,0.1428571428571428,-1.314285714285714,1.5857142857142854
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,test_runs,Test runs per problem,1.3857142857142857,1.4,0.014285714285714235,-0.48571428571428577,0.5142857142857142
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,duration_seconds,Seconds per problem,108.98571428571428,60.05714285714286,-48.92857142857142,-185.71428571428572,40.07142857142857
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,adapted_dpr_proxy,Adapted DPR proxy,0.752042385099846,0.7679918440335866,0.015949458933740557,-0.14065498019658473,0.17744237933472984
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,response_length_characters,Characters per helper response,742.4864864864865,620.1842105263158,-122.30227596017062,-454.0882352941177,247.25084459459458
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,passed,Pass@1,0.7857142857142857,0.8,0.014285714285714346,-0.17142857142857149,0.19999999999999996
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,helper_requests,Helper requests per problem,0.4714285714285714,0.5714285714285714,0.09999999999999998,-0.34285714285714286,0.5428571428571429
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,steps_used,Steps per problem,3.242857142857143,3.4714285714285715,0.22857142857142865,-1.342857142857143,1.8000000000000003
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,test_runs,Test runs per problem,1.4857142857142858,1.6,0.11428571428571432,-0.5428571428571427,0.7571428571428571
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,duration_seconds,Seconds per problem,73.42857142857143,79.38571428571429,5.9571428571428555,-42.82857142857142,56.44285714285714
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,adapted_dpr_proxy,Adapted DPR proxy,0.7499776691926464,0.7639902009562947,0.01401253176364825,-0.17054122676898054,0.19125822400118164
+openai/gpt-oss-120b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,response_length_characters,Characters per helper response,392.1515151515151,381.525,-10.62651515151515,-265.6436781609195,188.82833333333332
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,passed,Pass@1,0.8142857142857143,0.8428571428571429,0.02857142857142858,-0.15714285714285714,0.22857142857142865
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,helper_requests,Helper requests per problem,0.35714285714285715,0.34285714285714286,-0.01428571428571429,-0.4,0.35714285714285715
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,steps_used,Steps per problem,2.7142857142857144,2.7857142857142856,0.07142857142857117,-1.214285714285714,1.3285714285714287
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,test_runs,Test runs per problem,1.2571428571428571,1.3142857142857143,0.05714285714285716,-0.47142857142857153,0.5857142857142857
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,duration_seconds,Seconds per problem,71.41428571428571,64.55714285714286,-6.857142857142847,-46.7,30.44285714285715
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,adapted_dpr_proxy,Adapted DPR proxy,0.7660836036807717,0.7973266398780738,0.031243036197302176,-0.1433730614330192,0.2296398748571048
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",14,response_length_characters,Characters per helper response,168.8,163.29166666666666,-5.508333333333354,-115.01842105263158,105.84629629629632

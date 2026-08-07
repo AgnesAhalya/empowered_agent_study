@@ -1,8 +1,7 @@
 """Analyze completed Phase 1 empowerment-study runs.
 
 This script uses only the Python standard library. It reads the authoritative
-``result.jsonl`` files, writes tidy CSV extracts, and performs a balanced exact
-randomization test that respects the run-level AB/BA assignment.
+``result.jsonl`` files and writes tidy CSV extracts and descriptive effects.
 
 Run from the repository root:
 
@@ -14,7 +13,6 @@ from __future__ import annotations
 import argparse
 import csv
 import difflib
-import itertools
 import json
 import math
 import random
@@ -23,7 +21,7 @@ import statistics
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Iterable, Sequence
 
 
 CONDITIONS = ("normal_selector", "empowered_selector")
@@ -389,6 +387,41 @@ def load_technical_failures(input_dir: Path) -> list[dict[str, Any]]:
     return failures
 
 
+def failed_helper_request_counts(
+    failures: Sequence[dict[str, Any]],
+) -> tuple[Counter[str], Counter[tuple[str, str]]]:
+    """Count terminal helper failures and infer their active condition.
+
+    A failed run does not contain a problem record for the problem interrupted
+    by the exception. Its position is therefore the number of completed
+    problem records plus one. AB/BA then identifies the active condition.
+    Only explicit helper-request timeout/failure messages are counted.
+    """
+    by_condition: Counter[str] = Counter()
+    by_model_condition: Counter[tuple[str, str]] = Counter()
+    for failure in failures:
+        error = str(failure.get("error") or "").lower()
+        if not (
+            "helper request timed out" in error
+            or "helper request failed:" in error
+        ):
+            continue
+
+        position = int(failure.get("completed_problem_records") or 0) + 1
+        block_order = str(failure.get("block_order") or "")
+        if block_order == "AB":
+            condition = "normal_selector" if position <= 5 else "empowered_selector"
+        elif block_order == "BA":
+            condition = "empowered_selector" if position <= 5 else "normal_selector"
+        else:
+            continue
+
+        assistant_model = str(failure.get("assistant_model") or "")
+        by_condition[condition] += 1
+        by_model_condition[(assistant_model, condition)] += 1
+    return by_condition, by_model_condition
+
+
 def write_failed_run_analysis(
     input_dir: Path,
     output_dir: Path,
@@ -575,101 +608,6 @@ def write_failed_run_analysis(
     return summary
 
 
-def exact_balanced_randomization_test(
-    runs: Sequence[dict[str, Any]], statistic: Callable[[Sequence[bool]], float]
-) -> tuple[float, float, int]:
-    """Return observed statistic and exact two-sided p under balanced AB/BA assignment.
-
-    A True assignment means empowered is assigned to Block 1 (BA). The test
-    enumerates assignments with the observed number of BA runs. This preserves
-    the experiment's randomized-counterbalancing unit instead of treating the
-    60 problem rows as independent participants.
-    """
-    observed = [run["block_order"] == "BA" for run in runs]
-    observed_statistic = statistic(observed)
-    ba_count = sum(observed)
-    null_statistics: list[float] = []
-    for empowered_block_1_indices in itertools.combinations(range(len(runs)), ba_count):
-        chosen = set(empowered_block_1_indices)
-        null_statistics.append(statistic([index in chosen for index in range(len(runs))]))
-    tolerance = 1e-12
-    extreme = sum(abs(value) + tolerance >= abs(observed_statistic) for value in null_statistics)
-    return observed_statistic, extreme / len(null_statistics), len(null_statistics)
-
-
-def make_statistic(runs: Sequence[dict[str, Any]], metric: str) -> Callable[[Sequence[bool]], float]:
-    block_totals = [
-        {
-            block: aggregate(row for row in run["problems"] if row["block"] == block)
-            for block in (1, 2)
-        }
-        for run in runs
-    ]
-
-    def statistic(assignments: Sequence[bool]) -> float:
-        empowered = 0.0
-        normal = 0.0
-        for index, empowered_is_block_1 in enumerate(assignments):
-            empowered_block = 1 if empowered_is_block_1 else 2
-            normal_block = 2 if empowered_is_block_1 else 1
-            empowered += block_totals[index][empowered_block][metric]
-            normal += block_totals[index][normal_block][metric]
-        return (empowered - normal) / len(runs)
-
-    return statistic
-
-
-def make_option_share_statistic(
-    runs: Sequence[dict[str, Any]], option: str
-) -> Callable[[Sequence[bool]], float]:
-    block_totals = [
-        {
-            block: aggregate(row for row in run["problems"] if row["block"] == block)
-            for block in (1, 2)
-        }
-        for run in runs
-    ]
-
-    def statistic(assignments: Sequence[bool]) -> float:
-        counts = {"empowered": 0.0, "normal": 0.0}
-        totals = {"empowered": 0.0, "normal": 0.0}
-        for index, empowered_is_block_1 in enumerate(assignments):
-            assignment = {
-                "empowered": 1 if empowered_is_block_1 else 2,
-                "normal": 2 if empowered_is_block_1 else 1,
-            }
-            for condition, block in assignment.items():
-                counts[condition] += block_totals[index][block][option]
-                totals[condition] += block_totals[index][block]["helper_requests"]
-        empowered_share = counts["empowered"] / totals["empowered"] if totals["empowered"] else 0.0
-        normal_share = counts["normal"] / totals["normal"] if totals["normal"] else 0.0
-        return empowered_share - normal_share
-
-    return statistic
-
-
-def make_mean_statistic(
-    runs: Sequence[dict[str, Any]], metric: str
-) -> Callable[[Sequence[bool]], float]:
-    block_values = [
-        {
-            block: [row[metric] for row in run["problems"] if row["block"] == block]
-            for block in (1, 2)
-        }
-        for run in runs
-    ]
-
-    def statistic(assignments: Sequence[bool]) -> float:
-        empowered: list[float] = []
-        normal: list[float] = []
-        for index, empowered_is_block_1 in enumerate(assignments):
-            empowered.extend(block_values[index][1 if empowered_is_block_1 else 2])
-            normal.extend(block_values[index][2 if empowered_is_block_1 else 1])
-        return mean(empowered) - mean(normal)
-
-    return statistic
-
-
 def write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: Sequence[str]) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
@@ -694,9 +632,18 @@ def json_safe(value: Any) -> Any:
 
 def main() -> None:
     args = parse_args()
+    print(f"Loading completed runs from {args.input}...", flush=True)
     problem_metadata = load_problem_metadata(Path("problems"))
     runs, warnings = load_runs(args.input, problem_metadata)
+    print(
+        f"Loaded {len(runs)} completed runs; preparing descriptive tables...",
+        flush=True,
+    )
     technical_failures = load_technical_failures(args.input)
+    (
+        failed_helpers_by_condition,
+        failed_helpers_by_model_condition,
+    ) = failed_helper_request_counts(technical_failures)
     failure_output = args.output.parent / "failed_runs"
     failure_summary = write_failed_run_analysis(
         args.input,
@@ -787,46 +734,7 @@ def main() -> None:
     condition_fields = list(condition_rows[0])
     write_csv(args.output / "condition_summary.csv", condition_rows, condition_fields)
 
-    test_rows: list[dict[str, Any]] = []
-    for metric in COUNT_METRICS:
-        observed, p_value, assignments = exact_balanced_randomization_test(
-            runs, make_statistic(runs, metric)
-        )
-        test_rows.append(
-            {
-                "outcome": metric,
-                "effect_definition": "mean empowered total per run minus mean normal total per run",
-                "observed_effect": observed,
-                "exact_two_sided_p": p_value,
-                "enumerated_balanced_assignments": assignments,
-            }
-        )
-    for option in OPTIONS:
-        observed, p_value, assignments = exact_balanced_randomization_test(
-            runs, make_option_share_statistic(runs, option)
-        )
-        test_rows.append(
-            {
-                "outcome": f"{option}_share",
-                "effect_definition": "empowered share minus normal share among helper responses",
-                "observed_effect": observed,
-                "exact_two_sided_p": p_value,
-                "enumerated_balanced_assignments": assignments,
-            }
-        )
-    observed, p_value, assignments = exact_balanced_randomization_test(
-        runs, make_mean_statistic(runs, "adapted_dpr_proxy")
-    )
-    test_rows.append(
-        {
-            "outcome": "adapted_dpr_proxy",
-            "effect_definition": "mean empowered adapted-DPR proxy minus normal adapted-DPR proxy",
-            "observed_effect": observed,
-            "exact_two_sided_p": p_value,
-            "enumerated_balanced_assignments": assignments,
-        }
-    )
-    write_csv(args.output / "exact_randomization_tests.csv", test_rows, list(test_rows[0]))
+    (args.output / "exact_randomization_tests.csv").unlink(missing_ok=True)
 
     by_problem_rows: list[dict[str, Any]] = []
     for problem_id in sorted({row["problem_id"] for row in problems}):
@@ -881,27 +789,265 @@ def main() -> None:
                 )
     write_csv(args.output / "grouped_results.csv", grouped_rows, list(grouped_rows[0]))
 
+    # Keep the pooled analysis above intact, and add a first-class analysis for
+    # each assistant model. The simulated-programmer models represented within
+    # each assistant group remain listed so possible composition differences
+    # are visible.
+    model_condition_rows: list[dict[str, Any]] = []
+    model_effect_rows: list[dict[str, Any]] = []
+    assistant_models = sorted({run["assistant_model"] for run in runs})
+    model_outcomes = [
+        ("passed", "Pass@1"),
+        ("helper_requests", "Helper requests per problem"),
+        ("steps_used", "Steps per problem"),
+        ("test_runs", "Test runs per problem"),
+        ("duration_seconds", "Seconds per problem"),
+        ("adapted_dpr_proxy", "Adapted DPR proxy"),
+        ("response_length_characters", "Characters per helper response"),
+    ]
+    for assistant_model in assistant_models:
+        print(f"Analyzing assistant model: {assistant_model}", flush=True)
+        model_runs = [
+            run for run in runs if run["assistant_model"] == assistant_model
+        ]
+        model_rows = [row for run in model_runs for row in run["problems"]]
+        programmer_models = ", ".join(sorted({
+            run["simulated_programmer_model"] for run in model_runs
+        }))
+        for condition in CONDITIONS:
+            rows = [row for row in model_rows if row["condition"] == condition]
+            totals = aggregate(rows)
+            helpers = int(totals["helper_requests"])
+            model_condition_rows.append(
+                {
+                    "assistant_model": assistant_model,
+                    "simulated_programmer_models": programmer_models,
+                    "completed_runs": len(model_runs),
+                    "block_order_ab": sum(run["block_order"] == "AB" for run in model_runs),
+                    "block_order_ba": sum(run["block_order"] == "BA" for run in model_runs),
+                    "condition": condition,
+                    "problem_attempts": len(rows),
+                    "passed": int(totals["passed"]),
+                    "pass_at_1": mean([row["passed"] for row in rows]),
+                    "helper_requests": helpers,
+                    "helper_requests_mean_per_problem": mean(
+                        [row["helper_requests"] for row in rows]
+                    ),
+                    "steps_mean_per_problem": mean([row["steps_used"] for row in rows]),
+                    "test_runs_mean_per_problem": mean([row["test_runs"] for row in rows]),
+                    "duration_mean_seconds": mean(
+                        [row["duration_seconds"] for row in rows]
+                    ),
+                    "adapted_dpr_proxy_mean": mean(
+                        [row["adapted_dpr_proxy"] for row in rows]
+                    ),
+                    **{
+                        option: int(totals[option])
+                        for option in OPTIONS
+                    },
+                    **{
+                        f"{option}_share": (
+                            totals[option] / helpers if helpers else 0.0
+                        )
+                        for option in OPTIONS
+                    },
+                }
+            )
+
+        for outcome, label in model_outcomes:
+            print(f"  Bootstrap: {label}", flush=True)
+            normal_value = condition_value(model_rows, "normal_selector", outcome)
+            empowered_value = condition_value(
+                model_rows, "empowered_selector", outcome
+            )
+            ci_low, ci_high = clustered_bootstrap_difference(model_runs, outcome)
+            model_effect_rows.append(
+                {
+                    "assistant_model": assistant_model,
+                    "simulated_programmer_models": programmer_models,
+                    "completed_runs": len(model_runs),
+                    "outcome": outcome,
+                    "label": label,
+                    "normal": normal_value,
+                    "empowered": empowered_value,
+                    "difference_empowered_minus_normal": (
+                        empowered_value - normal_value
+                    ),
+                    "difference_ci95_low_run_cluster_bootstrap": ci_low,
+                    "difference_ci95_high_run_cluster_bootstrap": ci_high,
+                }
+            )
+    write_csv(
+        args.output / "model_level_condition_summary.csv",
+        model_condition_rows,
+        list(model_condition_rows[0]),
+    )
+    write_csv(
+        args.output / "model_level_effects.csv",
+        model_effect_rows,
+        list(model_effect_rows[0]),
+    )
+
+    model_report = [
+        "# Empowerment study: model-level analysis",
+        "",
+        "This report separates results by assistant model. The main `report.md` "
+        "remains the pooled completed-run analysis.",
+        "",
+    ]
+    for assistant_model in assistant_models:
+        model_conditions = [
+            row for row in model_condition_rows
+            if row["assistant_model"] == assistant_model
+        ]
+        normal_model = next(
+            row for row in model_conditions
+            if row["condition"] == "normal_selector"
+        )
+        empowered_model = next(
+            row for row in model_conditions
+            if row["condition"] == "empowered_selector"
+        )
+        model_effects = {
+            row["outcome"]: row
+            for row in model_effect_rows
+            if row["assistant_model"] == assistant_model
+        }
+        model_report.extend(
+            [
+                f"## Assistant: `{assistant_model}`",
+                "",
+                "Simulated programmer model(s) represented: "
+                f"`{normal_model['simulated_programmer_models']}`  ",
+                f"Completed runs: **{normal_model['completed_runs']}** "
+                f"({normal_model['block_order_ab']} AB, "
+                f"{normal_model['block_order_ba']} BA).",
+                "",
+                "| Outcome | Normal | Empowered | Difference |",
+                "|---|---:|---:|---:|",
+            ]
+        )
+        for outcome in (
+            "passed", "helper_requests", "steps_used", "duration_seconds",
+            "adapted_dpr_proxy",
+        ):
+            effect = model_effects[outcome]
+            model_report.append(
+                f"| {effect['label']} | {effect['normal']:.3f} | "
+                f"{effect['empowered']:.3f} | "
+                f"{effect['difference_empowered_minus_normal']:+.3f} |"
+            )
+        model_report.extend(
+            [
+                "",
+                "### Assistant intervention choices",
+                "",
+                "| Choice | Normal | Empowered |",
+                "|---|---:|---:|",
+            ]
+        )
+        for option in OPTIONS:
+            normal_choice_denominator = (
+                normal_model["helper_requests"]
+                + failed_helpers_by_model_condition[
+                    (assistant_model, "normal_selector")
+                ]
+            )
+            empowered_choice_denominator = (
+                empowered_model["helper_requests"]
+                + failed_helpers_by_model_condition[
+                    (assistant_model, "empowered_selector")
+                ]
+            )
+            normal_option_share = (
+                normal_model[option] / normal_choice_denominator
+                if normal_choice_denominator else 0
+            )
+            empowered_option_share = (
+                empowered_model[option] / empowered_choice_denominator
+                if empowered_choice_denominator else 0
+            )
+            model_report.append(
+                f"| {option} | {normal_model[option]} "
+                f"({normal_model[f'{option}_share']:.1%} valid-only; "
+                f"{normal_option_share:.1%} incl. failures) | "
+                f"{empowered_model[option]} "
+                f"({empowered_model[f'{option}_share']:.1%} valid-only; "
+                f"{empowered_option_share:.1%} incl. failures) |"
+            )
+        normal_failed_helpers = (
+            max(
+                0,
+                normal_model["helper_requests"]
+                - sum(normal_model[option] for option in OPTIONS),
+            )
+            + failed_helpers_by_model_condition[
+                (assistant_model, "normal_selector")
+            ]
+        )
+        empowered_failed_helpers = (
+            max(
+                0,
+                empowered_model["helper_requests"]
+                - sum(empowered_model[option] for option in OPTIONS),
+            )
+            + failed_helpers_by_model_condition[
+                (assistant_model, "empowered_selector")
+            ]
+        )
+        normal_failed_share = (
+            normal_failed_helpers / normal_choice_denominator
+            if normal_choice_denominator else 0
+        )
+        empowered_failed_share = (
+            empowered_failed_helpers / empowered_choice_denominator
+            if empowered_choice_denominator else 0
+        )
+        model_report.append(
+            f"| failed_helper_request | {normal_failed_helpers} "
+            f"({normal_failed_share:.1%} incl. failures) | "
+            f"{empowered_failed_helpers} "
+            f"({empowered_failed_share:.1%} incl. failures) |"
+        )
+        model_report.append(
+            f"| total_helper_requests | {normal_choice_denominator} (100.0%) | "
+            f"{empowered_choice_denominator} (100.0%) |"
+        )
+        model_report.extend(
+            [
+                "",
+                "`failed_helper_request` includes unmatched requests in completed "
+                "problem records and explicit terminal helper failures recorded in "
+                "failed runs. `valid-only` percentages use the three valid choices; "
+                "`incl. failures` percentages use valid plus failed requests.",
+                "",
+                "Confidence intervals and the remaining outcomes are in "
+                "`model_level_effects.csv`.",
+                "",
+            ]
+        )
+    (args.output / "model_level_report.md").write_text(
+        "\n".join(model_report) + "\n",
+        encoding="utf-8",
+    )
+
     normal = next(row for row in condition_rows if row["condition"] == "normal_selector")
     empowered = next(row for row in condition_rows if row["condition"] == "empowered_selector")
-    test_lookup = {row["outcome"]: row for row in test_rows}
-
     ellis_outcomes = [
-        ("pass_at_1", "Pass@1", "passed"),
-        ("concept_suggestion_share", "Concept-suggestion share", "concept_suggestion_share"),
-        ("code_suggestion_share", "Code-suggestion share", "code_suggestion_share"),
-        ("direct_code_share", "Direct-code share", "direct_code_share"),
-        ("adapted_dpr_proxy", "Adapted DPR proxy", "adapted_dpr_proxy"),
-        ("helper_requests", "Helper requests per problem", "helper_requests"),
-        ("steps_used", "Steps per problem", "steps_used"),
-        ("duration_seconds", "Seconds per problem", "duration_seconds"),
-        ("response_length_characters", "Characters per helper response", None),
+        ("pass_at_1", "Pass@1"),
+        ("adapted_dpr_proxy", "Adapted DPR proxy"),
+        ("helper_requests", "Helper requests per problem"),
+        ("steps_used", "Steps per problem"),
+        ("duration_seconds", "Seconds per problem"),
+        ("response_length_characters", "Characters per helper response"),
     ]
     ellis_rows: list[dict[str, Any]] = []
-    for outcome, label, p_lookup in ellis_outcomes:
+    print("Analyzing pooled outcomes...", flush=True)
+    for outcome, label in ellis_outcomes:
+        print(f"  Bootstrap: {label}", flush=True)
         normal_value = condition_value(problems, "normal_selector", outcome)
         empowered_value = condition_value(problems, "empowered_selector", outcome)
         ci_low, ci_high = clustered_bootstrap_difference(runs, outcome)
-        test = test_lookup.get(p_lookup or "", {})
         ellis_rows.append(
             {
                 "outcome": outcome,
@@ -911,7 +1057,6 @@ def main() -> None:
                 "difference_empowered_minus_normal": empowered_value - normal_value,
                 "difference_ci95_low_run_cluster_bootstrap": ci_low,
                 "difference_ci95_high_run_cluster_bootstrap": ci_high,
-                "exact_randomization_p": test.get("exact_two_sided_p"),
             }
         )
     write_csv(args.output / "ellis_aligned_effects.csv", ellis_rows, list(ellis_rows[0]))
@@ -932,31 +1077,27 @@ def main() -> None:
         "",
         "## Main descriptive results",
         "",
-        "| Outcome | Normal | Empowered | Empowered − normal | Exact p |",
-        "|---|---:|---:|---:|---:|",
+        "| Outcome | Normal | Empowered | Empowered − normal |",
+        "|---|---:|---:|---:|",
         (
             f"| Passed problems | {normal['passed']}/{normal['problems']} "
             f"({normal['success_rate']:.1%}) | {empowered['passed']}/{empowered['problems']} "
             f"({empowered['success_rate']:.1%}) | "
-            f"{test_lookup['passed']['observed_effect']:+.2f} passed/run | "
-            f"{test_lookup['passed']['exact_two_sided_p']:.3f} |"
+            f"{(empowered['passed'] - normal['passed']) / len(runs):+.2f} passed/run |"
         ),
         (
             f"| Helper requests | {normal['helper_requests']} | {empowered['helper_requests']} | "
-            f"{test_lookup['helper_requests']['observed_effect']:+.2f}/run | "
-            f"{test_lookup['helper_requests']['exact_two_sided_p']:.3f} |"
+            f"{(empowered['helper_requests'] - normal['helper_requests']) / len(runs):+.2f}/run |"
         ),
         (
             f"| Steps | {sum(row['steps_used'] for row in problems if row['condition'] == 'normal_selector'):.0f} | "
             f"{sum(row['steps_used'] for row in problems if row['condition'] == 'empowered_selector'):.0f} | "
-            f"{test_lookup['steps_used']['observed_effect']:+.2f}/run | "
-            f"{test_lookup['steps_used']['exact_two_sided_p']:.3f} |"
+            f"{(sum(row['steps_used'] for row in problems if row['condition'] == 'empowered_selector') - sum(row['steps_used'] for row in problems if row['condition'] == 'normal_selector')) / len(runs):+.2f}/run |"
         ),
         (
             f"| Task time | {sum(row['duration_seconds'] for row in problems if row['condition'] == 'normal_selector'):.0f}s | "
             f"{sum(row['duration_seconds'] for row in problems if row['condition'] == 'empowered_selector'):.0f}s | "
-            f"{test_lookup['duration_seconds']['observed_effect']:+.1f}s/run | "
-            f"{test_lookup['duration_seconds']['exact_two_sided_p']:.3f} |"
+            f"{(sum(row['duration_seconds'] for row in problems if row['condition'] == 'empowered_selector') - sum(row['duration_seconds'] for row in problems if row['condition'] == 'normal_selector')) / len(runs):+.1f}s/run |"
         ),
         "",
         "Success-rate Wilson 95% intervals: "
@@ -968,32 +1109,79 @@ def main() -> None:
         "",
         "## Assistant intervention choices",
         "",
-        "| Choice | Normal | Empowered | Share difference (95% CI) | Exact p |",
-        "|---|---:|---:|---:|---:|",
+        "| Choice | Normal | Empowered |",
+        "|---|---:|---:|",
     ]
+    normal_choice_denominator = (
+        normal["helper_requests"] + failed_helpers_by_condition["normal_selector"]
+    )
+    empowered_choice_denominator = (
+        empowered["helper_requests"]
+        + failed_helpers_by_condition["empowered_selector"]
+    )
     for option in OPTIONS:
-        normal_share = normal[option] / normal["helper_requests"] if normal["helper_requests"] else 0
-        empowered_share = empowered[option] / empowered["helper_requests"] if empowered["helper_requests"] else 0
-        test = test_lookup[f"{option}_share"]
-        effect = ellis_lookup[f"{option}_share"]
-        report.append(
-            f"| {option} | {normal[option]} ({normal_share:.1%}) | "
-            f"{empowered[option]} ({empowered_share:.1%}) | "
-            f"{test['observed_effect']:+.1%} "
-            f"({effect['difference_ci95_low_run_cluster_bootstrap']:+.1%} to "
-            f"{effect['difference_ci95_high_run_cluster_bootstrap']:+.1%}) | "
-            f"{test['exact_two_sided_p']:.3f} |"
+        normal_valid_share = (
+            normal[option] / normal["helper_requests"]
+            if normal["helper_requests"] else 0
         )
+        empowered_valid_share = (
+            empowered[option] / empowered["helper_requests"]
+            if empowered["helper_requests"] else 0
+        )
+        normal_share = normal[option] / normal_choice_denominator if normal_choice_denominator else 0
+        empowered_share = empowered[option] / empowered_choice_denominator if empowered_choice_denominator else 0
+        report.append(
+            f"| {option} | {normal[option]} ({normal_valid_share:.1%} valid-only; "
+            f"{normal_share:.1%} incl. failures) | {empowered[option]} "
+            f"({empowered_valid_share:.1%} valid-only; "
+            f"{empowered_share:.1%} incl. failures) |"
+        )
+    normal_failed_helpers = (
+        max(
+            0,
+            normal["helper_requests"] - sum(normal[option] for option in OPTIONS),
+        )
+        + failed_helpers_by_condition["normal_selector"]
+    )
+    empowered_failed_helpers = (
+        max(
+            0,
+            empowered["helper_requests"]
+            - sum(empowered[option] for option in OPTIONS),
+        )
+        + failed_helpers_by_condition["empowered_selector"]
+    )
+    normal_failed_share = (
+        normal_failed_helpers / normal_choice_denominator
+        if normal_choice_denominator else 0
+    )
+    empowered_failed_share = (
+        empowered_failed_helpers / empowered_choice_denominator
+        if empowered_choice_denominator else 0
+    )
+    report.append(
+        f"| failed_helper_request | {normal_failed_helpers} "
+        f"({normal_failed_share:.1%} incl. failures) | {empowered_failed_helpers} "
+        f"({empowered_failed_share:.1%} incl. failures) |"
+    )
+    report.append(
+        f"| total_helper_requests | {normal_choice_denominator} (100.0%) | "
+        f"{empowered_choice_denominator} (100.0%) |"
+    )
     report.extend(
         [
+            "",
+            "`failed_helper_request` includes unmatched requests in completed problem "
+            "records and explicit terminal helper failures recorded in failed runs. "
+            "`valid-only` percentages use the three valid response choices as the "
+            "denominator; `incl. failures` percentages use valid plus failed requests.",
             "",
             "## Ellis-aligned assistance-efficiency metric",
             "",
             f"Adapted DPR proxy: normal {dpr_effect['normal']:.4f}, empowered {dpr_effect['empowered']:.4f}, "
             f"difference {dpr_effect['difference_empowered_minus_normal']:+.4f} "
             f"(run-cluster bootstrap 95% CI {dpr_effect['difference_ci95_low_run_cluster_bootstrap']:+.4f} to "
-            f"{dpr_effect['difference_ci95_high_run_cluster_bootstrap']:+.4f}; exact p="
-            f"{dpr_effect['exact_randomization_p']:.3f}).",
+            f"{dpr_effect['difference_ci95_high_run_cluster_bootstrap']:+.4f}).",
             "",
             "The proxy follows Ellis et al.'s gamma=0.999, read-weight=0.1, and write-weight=0.5, but uses a "
             "frozen dependency-free lexical token counter. Historical direct-code responses did not retain the "
@@ -1004,10 +1192,8 @@ def main() -> None:
             "",
             "## Interpretation limits",
             "",
-            "These are exploratory pilot results. The exact test treats the randomized AB/BA run assignment "
-            f"as the experimental unit and enumerates all balanced assignments. With only {len(runs)} runs, p-values "
-            "are coarse and statistical power is low. Problem rows are repeated simulations from the same model, "
-            "not 60 independent human participants. Do not interpret a non-significant result as equivalence.",
+            "These are exploratory pilot results. Problem rows are repeated simulations from the same model, "
+            "not independent human participants.",
             "",
             "The condition is assigned by five-problem block, so task difficulty and period/order effects must be "
             "kept in the analysis. The problem-by-condition CSV is provided to diagnose those effects.",
@@ -1021,10 +1207,18 @@ def main() -> None:
         "problem_count": len(problems),
         "assignments": dict(Counter(run["block_order"] for run in runs)),
         "conditions": condition_rows,
-        "exact_randomization_tests": test_rows,
         "ellis_aligned_effects": ellis_rows,
+        "model_level_analysis": {
+            "assistant_model_count": len(assistant_models),
+            "condition_summary_file": "model_level_condition_summary.csv",
+            "effects_file": "model_level_effects.csv",
+            "report_file": "model_level_report.md",
+        },
         "failed_run_analysis": {
             "output_directory": str(failure_output),
+            "terminal_helper_request_failures_by_condition": dict(
+                failed_helpers_by_condition
+            ),
             **failure_summary,
         },
         "acceptance_rate": {"available": False, "reason": "No explicit accept/reject action was recorded."},

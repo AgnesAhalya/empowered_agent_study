@@ -24,10 +24,6 @@ PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
 EXPECTED_SERVER_REVISION = "20260723_empowered_learning_v5"
 
 
-class DurationLimitReached(RuntimeError):
-    """Raised when a run cannot complete all problems within its time limit."""
-
-
 def is_browser_disconnect(exc: Exception) -> bool:
     """Return True for Selenium errors caused by a closed Chrome session."""
     message = str(exc).lower()
@@ -111,7 +107,11 @@ def parse_args() -> argparse.Namespace:
         "--duration-minutes",
         type=float,
         default=0,
-        help="Maximum duration for each ten-problem run. 0 disables the time limit.",
+        help=(
+            "Total problem-solving minutes per run, divided evenly across the "
+            "selected problems. A problem that exceeds its share is recorded as "
+            "failed and the runner continues. 0 disables the time limit."
+        ),
     )
     parser.add_argument("--browser", default="chrome", choices=["chrome", "firefox"])
     parser.add_argument("--headless", action="store_true")
@@ -364,7 +364,11 @@ def run_problem(
             passed = True
             break
 
-        decision = agent.decide(state, history)
+        try:
+            decision = agent.decide(state, history, deadline=deadline)
+        except TimeoutError:
+            stopped_reason = "duration_limit_reached"
+            break
 
         if deadline is not None and time.monotonic() >= deadline:
             stopped_reason = "duration_limit_reached"
@@ -514,11 +518,6 @@ def run_single_experiment(
     browser_restarts = 0
     problem_retries_used = 0
     run_started_monotonic = time.monotonic()
-    deadline = (
-        run_started_monotonic + (args.duration_minutes * 60)
-        if args.duration_minutes > 0
-        else None
-    )
 
     set_1_method = (
         "normal_selector" if block_order == "AB" else "empowered_selector"
@@ -553,6 +552,17 @@ def run_single_experiment(
                 f"{EXPECTED_PROBLEM_COUNT} problems; found {len(problem_ids)}."
             )
 
+        per_problem_duration_seconds = (
+            (args.duration_minutes * 60) / len(problem_ids)
+            if args.duration_minutes > 0
+            else None
+        )
+        if per_problem_duration_seconds is not None:
+            print(
+                f"Per-problem time limit: {per_problem_duration_seconds:.2f} seconds "
+                f"({args.duration_minutes:g} minutes / {len(problem_ids)} problems)"
+            )
+
         run_header = {
             "event": "run_started",
             "run_id": run_id,
@@ -575,14 +585,18 @@ def run_single_experiment(
             "decision_attempts": args.decision_attempts,
             "problem_retries": args.problem_retries,
             "duration_minutes": args.duration_minutes,
+            "duration_limit_scope": "per_problem_equal_share",
+            "per_problem_duration_seconds": per_problem_duration_seconds,
             "study_mode": "llm",
         }
         write_jsonl(jsonl_path, run_header)
 
         for problem_index, problem_id in enumerate(problem_ids, start=1):
-            if deadline is not None and time.monotonic() >= deadline:
-                print("Duration limit reached.")
-                break
+            problem_deadline = (
+                time.monotonic() + per_problem_duration_seconds
+                if per_problem_duration_seconds is not None
+                else None
+            )
 
             expected_method = (
                 set_1_method
@@ -603,7 +617,7 @@ def run_single_experiment(
                         total_problems=EXPECTED_PROBLEM_COUNT,
                         max_steps=args.max_steps,
                         reset=True,
-                        deadline=deadline,
+                        deadline=problem_deadline,
                     )
 
                     if summary.get("method") != expected_method:
@@ -614,6 +628,39 @@ def run_single_experiment(
                         )
                     break
                 except Exception as exc:
+                    if (
+                        problem_deadline is not None
+                        and time.monotonic() >= problem_deadline
+                    ):
+                        if is_browser_disconnect(exc):
+                            browser_restarts += 1
+                            try:
+                                ui.close()
+                            except Exception:
+                                pass
+                            ui = StudyBrowser(
+                                study_url,
+                                browser=args.browser,
+                                headless=args.headless,
+                            )
+                            ui.open()
+                            ui.configure(participant_id)
+                            ui.set_condition(expected_method)
+                        # Re-entering run_problem with an expired deadline creates
+                        # the standard failed problem record and allows the run to
+                        # advance instead of converting the whole run into a failure.
+                        summary = run_problem(
+                            ui=ui,
+                            agent=agent,
+                            participant_id=participant_id,
+                            problem_id=problem_id,
+                            problem_index=problem_index,
+                            total_problems=EXPECTED_PROBLEM_COUNT,
+                            max_steps=args.max_steps,
+                            reset=False,
+                            deadline=problem_deadline,
+                        )
+                        break
                     if (
                         not is_recoverable_problem_error(exc)
                         or problem_attempt >= args.problem_retries
@@ -656,20 +703,14 @@ def run_single_experiment(
             print(
                 f"{problem_index}/{EXPECTED_PROBLEM_COUNT} {problem_id} "
                 f"[{summary.get('method')}]: "
-                f"passed={summary.get('passed')}"
+                f"passed={summary.get('passed')} "
+                f"stopped_reason={summary.get('stopped_reason') or 'completed'}"
             )
 
-        duration_limit_reached = bool(
-            deadline is not None and time.monotonic() >= deadline
-        ) or any(
+        timed_out_problems = sum(
             summary.get("stopped_reason") == "duration_limit_reached"
             for summary in summaries
         )
-        if duration_limit_reached:
-            raise DurationLimitReached(
-                "Duration limit reached before the complete ten-problem protocol "
-                f"finished ({len(summaries)}/{EXPECTED_PROBLEM_COUNT} problem records)."
-            )
         if len(summaries) != EXPECTED_PROBLEM_COUNT:
             raise RuntimeError(
                 "Incomplete run cannot be classified as successful: "
@@ -706,7 +747,9 @@ def run_single_experiment(
             "problem_ids": problem_ids,
             "overall_option_counts": overall_option_counts,
             "condition_results": summarize_conditions(summaries),
-            "duration_limit_reached": False,
+            "duration_limit_reached": timed_out_problems > 0,
+            "timed_out_problems": timed_out_problems,
+            "per_problem_duration_seconds": per_problem_duration_seconds,
             "elapsed_seconds": round(time.monotonic() - run_started_monotonic, 2),
             "run_folder": str(final_run_dir),
         }
@@ -729,12 +772,8 @@ def run_single_experiment(
             "finished_at": now_iso(),
             "error": str(exc),
             "exception_type": type(exc).__name__,
-            "failure_reason": (
-                "duration_limit_reached"
-                if isinstance(exc, DurationLimitReached)
-                else "exception"
-            ),
-            "duration_limit_reached": isinstance(exc, DurationLimitReached),
+            "failure_reason": "exception",
+            "duration_limit_reached": False,
             "traceback": failure_traceback,
             "completed_problems": len(summaries),
             "browser_restarts": browser_restarts,
