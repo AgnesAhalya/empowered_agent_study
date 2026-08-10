@@ -21,7 +21,7 @@ OPTION_KEYS = ["concept_suggestion", "code_suggestion", "direct_code"]
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_PROBLEM_COUNT = 10
 PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
-EXPECTED_SERVER_REVISION = "20260723_empowered_learning_v5"
+EXPECTED_SERVER_REVISION = "20260810_empowered_agency_v10"
 
 
 def is_browser_disconnect(exc: Exception) -> bool:
@@ -559,6 +559,7 @@ def run_single_experiment(
 
         run_header = {
             "event": "run_started",
+            "experiment_revision": EXPECTED_SERVER_REVISION,
             "run_id": run_id,
             "base_participant_id": args.participant,
             "participant_id": participant_id,

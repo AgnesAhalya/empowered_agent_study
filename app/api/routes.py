@@ -26,7 +26,7 @@ from app.runners.runner import run_function_tests
 
 router = APIRouter()
 LOGGER = logging.getLogger(__name__)
-EXPERIMENT_REVISION = "20260723_empowered_learning_v5"
+EXPERIMENT_REVISION = "20260810_empowered_agency_v10"
 
 
 @router.get("/")
