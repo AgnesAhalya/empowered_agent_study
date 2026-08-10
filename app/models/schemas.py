@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class CompletionRequest(BaseModel):
     prefix: str
+    test_results: Optional[str] = None
     method: str = "normal_selector"
     problem_id: Optional[str] = "palindrome"
     participant_id: Optional[str] = "pilot"
@@ -19,6 +20,8 @@ class CompletionResponse(BaseModel):
     suggestion: str
     raw_response: str
     selected_option: str
+    selection_uncertainty: Optional[float] = None
+    learning_support: Optional[float] = None
     method: str
     problem_id: Optional[str]
     model: str

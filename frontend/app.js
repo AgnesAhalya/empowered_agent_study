@@ -50,6 +50,8 @@ let starterCode = "";
 let editor = null;
 let lastSelectedOption = null;
 let lastRawHelperResponse = "";
+let lastSelectionUncertainty = null;
+let lastLearningSupport = null;
 let llmRunCondition = null;
 const experimentSessionId =
   window.crypto && window.crypto.randomUUID
@@ -748,6 +750,8 @@ function setCurrentProblemByIndex(index) {
     getCurrentProblemId();
 
   lastSelectedOption = null;
+  lastSelectionUncertainty = null;
+  lastLearningSupport = null;
 
   showSelectedOption(null);
   clearBoxes();
@@ -1213,6 +1217,24 @@ function canonicalOption(value) {
   return null;
 }
 
+function normalizeSelfEstimate(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    return null;
+  }
+
+  const score = Number(value);
+
+  return Number.isFinite(score) &&
+    score >= 0 &&
+    score <= 100
+    ? score
+    : null;
+}
+
 function labelForSelectedOption(value) {
   const option =
     canonicalOption(value);
@@ -1513,6 +1535,8 @@ async function loadProblem() {
     });
 
     lastSelectedOption = null;
+    lastSelectionUncertainty = null;
+    lastLearningSupport = null;
 
     showSelectedOption(null);
 
@@ -1567,6 +1591,8 @@ function resetCode() {
   });
 
   lastSelectedOption = null;
+  lastSelectionUncertainty = null;
+  lastLearningSupport = null;
 
   clearBoxes();
   showSelectedOption(null);
@@ -1933,6 +1959,14 @@ async function askHelper() {
   const prefix = getCode();
   const method = getMethod();
 
+  const testResultsElement =
+    document.getElementById("testResults");
+
+  const latestTestResults =
+    testResultsElement
+      ? testResultsElement.textContent.trim()
+      : "";
+
   const participantId =
     getParticipantId();
 
@@ -1953,6 +1987,8 @@ async function askHelper() {
       "";
   }
   lastRawHelperResponse = "";
+  lastSelectionUncertainty = null;
+  lastLearningSupport = null;
 
   logExperimentEvent("helper_requested", {
     code: prefix,
@@ -1972,6 +2008,8 @@ async function askHelper() {
 
         body: JSON.stringify({
           prefix,
+          test_results:
+            latestTestResults || null,
           method,
           problem_id:
             activeProblemId,
@@ -2032,6 +2070,16 @@ async function askHelper() {
     lastSelectedOption =
       canonicalOption(
         selectedOption
+      );
+
+    lastSelectionUncertainty =
+      normalizeSelfEstimate(
+        data.selection_uncertainty
+      );
+
+    lastLearningSupport =
+      normalizeSelfEstimate(
+        data.learning_support
       );
 
     showSelectedOption(

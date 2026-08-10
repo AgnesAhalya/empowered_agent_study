@@ -134,9 +134,24 @@ def extract_loose_fields(text: str) -> dict:
     if len(content) >= 2 and content[0] in {"'", '"'} and content[-1] == content[0]:
         content = content[1:-1]
 
+    uncertainty_match = re.search(
+        r"(?:selection_uncertainty|uncertainty)\s*[:=]\s*[\"']?(-?\d+(?:\.\d+)?)",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    learning_match = re.search(
+        r"(?:learning_support|learning_value)\s*[:=]\s*[\"']?(-?\d+(?:\.\d+)?)",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+
     return {
         "selected_option": selected_option,
         "content": clean_helper_response(content),
+        "selection_uncertainty": (
+            uncertainty_match.group(1) if uncertainty_match else None
+        ),
+        "learning_support": learning_match.group(1) if learning_match else None,
     }
 
 
@@ -145,7 +160,26 @@ def looks_like_full_python_function(content: str) -> bool:
     return stripped.startswith("def ") or "\ndef " in stripped
 
 
-def parse_model_choice(raw_text: str) -> Dict[str, str]:
+def normalize_self_estimate(value: object) -> Optional[float]:
+    """Return a finite model self-estimate on the required 0-100 scale."""
+    if value is None or isinstance(value, bool):
+        return None
+
+    text = str(value).strip().removesuffix("%").strip()
+    if not text:
+        return None
+
+    try:
+        score = float(text)
+    except (TypeError, ValueError):
+        return None
+
+    if score < 0 or score > 100:
+        return None
+    return score
+
+
+def parse_model_choice(raw_text: str) -> Dict[str, Any]:
     parsed = extract_json_object(raw_text)
 
     if parsed:
@@ -163,10 +197,24 @@ def parse_model_choice(raw_text: str) -> Dict[str, str]:
                 break
 
         content = clean_helper_response(content_value)
+        selection_uncertainty = normalize_self_estimate(
+            parsed.get("selection_uncertainty")
+            if "selection_uncertainty" in parsed
+            else parsed.get("uncertainty")
+        )
+        learning_support = normalize_self_estimate(
+            parsed.get("learning_support")
+            if "learning_support" in parsed
+            else parsed.get("learning_value")
+        )
     else:
         loose = extract_loose_fields(raw_text)
         selected_option = normalize_selected_option(loose.get("selected_option"))
         content = clean_helper_response(loose.get("content"))
+        selection_uncertainty = normalize_self_estimate(
+            loose.get("selection_uncertainty")
+        )
+        learning_support = normalize_self_estimate(loose.get("learning_support"))
 
     if selected_option not in VALID_SELECTED_OPTIONS:
         if looks_like_full_python_function(content):
@@ -178,6 +226,8 @@ def parse_model_choice(raw_text: str) -> Dict[str, str]:
         "selected_option": selected_option,
         "suggestion": content,
         "raw_response": clean_helper_response(raw_text),
+        "selection_uncertainty": selection_uncertainty,
+        "learning_support": learning_support,
     }
 
 
@@ -185,6 +235,7 @@ def call_openrouter(
     prefix: str,
     method: str,
     problem_description: str = "",
+    test_results: str = "",
 ) -> Dict[str, Any]:
     if not OPENROUTER_API_KEY:
         raise HTTPException(
@@ -208,8 +259,18 @@ Problem:
 Current code in the editor:
 {prefix}
 
-Choose exactly one help type and return only the required JSON object.
-Remember: content must not be None, null, undefined, or empty.
+Most recent test results:
+{test_results or "No test results are available yet."}
+
+Choose exactly one help type and return only this required JSON format:
+{{
+  "selected_option": "",
+  "content": "the actual helper response",
+  "selection_uncertainty": 0,
+  "learning_support": 0
+}}
+Remember: content must not be None, null, undefined, or empty. Both scores must
+be your own estimates expressed as numbers from 0 to 100.
 """
 
     endpoint = "https://openrouter.ai/api/v1/chat/completions"

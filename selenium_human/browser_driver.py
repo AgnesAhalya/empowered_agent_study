@@ -528,6 +528,20 @@ class StudyBrowser:
                   : '';
                 """
             ) or "",
+            "selection_uncertainty": self.driver.execute_script(
+                """
+                return typeof lastSelectionUncertainty === 'number'
+                  ? lastSelectionUncertainty
+                  : null;
+                """
+            ),
+            "learning_support": self.driver.execute_script(
+                """
+                return typeof lastLearningSupport === 'number'
+                  ? lastLearningSupport
+                  : null;
+                """
+            ),
             "stats": self.text("metricsBox"),
             "test_results": parsed_tests,
             "assistant_model": self.driver.execute_script(

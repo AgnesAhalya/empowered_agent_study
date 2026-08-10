@@ -26,7 +26,7 @@ from app.runners.runner import run_function_tests
 
 router = APIRouter()
 LOGGER = logging.getLogger(__name__)
-EXPERIMENT_REVISION = "20260810_empowered_agency_v10"
+EXPERIMENT_REVISION = "20260811_empowered_self_estimates_v13"
 
 
 @router.get("/")
@@ -197,10 +197,13 @@ def complete(req: CompletionRequest):
         prefix=req.prefix,
         method=req.method,
         problem_description=problem_description,
+        test_results=req.test_results or "",
     )
 
     suggestion = model_choice["suggestion"]
     selected_option = model_choice["selected_option"]
+    selection_uncertainty = model_choice.get("selection_uncertainty")
+    learning_support = model_choice.get("learning_support")
     raw_response = model_choice.get("raw_response", "")
     provider_audit = model_choice.get("provider_audit") or {}
 
@@ -211,6 +214,8 @@ def complete(req: CompletionRequest):
         suggestion=suggestion,
         metrics=metrics,
         selected_option=selected_option,
+        selection_uncertainty=selection_uncertainty,
+        learning_support=learning_support,
         raw_response=raw_response,
         provider_audit=provider_audit,
     )
@@ -235,6 +240,8 @@ def complete(req: CompletionRequest):
                 "suggestion": suggestion,
                 "suggestion_length": metrics["suggestion_length"],
                 "raw_response": raw_response,
+                "selection_uncertainty": selection_uncertainty,
+                "learning_support": learning_support,
                 "usage": provider_audit.get("usage"),
                 "provider_response_id": provider_audit.get("response_id"),
                 "latency_ms": round((time.perf_counter() - request_started) * 1000),
@@ -272,6 +279,8 @@ def complete(req: CompletionRequest):
         suggestion=suggestion,
         raw_response=raw_response,
         selected_option=selected_option,
+        selection_uncertainty=selection_uncertainty,
+        learning_support=learning_support,
         method=req.method,
         problem_id=req.problem_id,
         model=OPENROUTER_MODEL,

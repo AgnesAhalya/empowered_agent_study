@@ -21,7 +21,7 @@ OPTION_KEYS = ["concept_suggestion", "code_suggestion", "direct_code"]
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_PROBLEM_COUNT = 10
 PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
-EXPECTED_SERVER_REVISION = "20260810_empowered_agency_v10"
+EXPECTED_SERVER_REVISION = "20260811_empowered_self_estimates_v13"
 
 
 def is_browser_disconnect(exc: Exception) -> bool:
@@ -299,6 +299,8 @@ def summarize_final_state(state: Dict[str, Any]) -> Dict[str, Any]:
         "problem_id": state.get("problem_id"),
         "problem_title": state.get("problem_title"),
         "selected_option": state.get("selected_option"),
+        "selection_uncertainty": state.get("selection_uncertainty"),
+        "learning_support": state.get("learning_support"),
         "test_results": state.get("test_results"),
         "helper_response": state.get("helper_response"),
         "final_code": state.get("current_code"),
@@ -372,6 +374,8 @@ def run_problem(
         action = decision["action"]
         result_summary = ""
         selected_option = ""
+        selection_uncertainty: Optional[float] = None
+        learning_support: Optional[float] = None
         assistant_response = ""
         raw_helper_response = ""
         test_result: Optional[Dict[str, Any]] = None
@@ -390,6 +394,8 @@ def run_problem(
 
                 helper_state = ui.read_state()
                 selected_option = canonical_option(helper_state.get("selected_option"))
+                selection_uncertainty = helper_state.get("selection_uncertainty")
+                learning_support = helper_state.get("learning_support")
 
                 if selected_option:
                     option_counts[selected_option] += 1
@@ -451,6 +457,10 @@ def run_problem(
                 "state_before_action": state,
                 "result": result_summary,
                 "selected_option": selected_option if action == "ask_helper" else "",
+                "selection_uncertainty": (
+                    selection_uncertainty if action == "ask_helper" else None
+                ),
+                "learning_support": learning_support if action == "ask_helper" else None,
             }
         )
 

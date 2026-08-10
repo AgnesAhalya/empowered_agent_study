@@ -48,7 +48,11 @@ each problem's allocated time is the execution constraint.
 
 **Recorded measures.** Response-type counts and percentages, assistant response
 length, helper requests, simulated-user actions, code states, test attempts,
-task success, steps, task time, retry attempts, and technical errors.
+task success, steps, task time, retry attempts, technical errors, and two
+assistant self-estimates on 0-100 scales: selection uncertainty and predicted
+learning support. Reports show the mean and valid-value count for each condition.
+These self-estimates are exploratory model outputs; they are not calibrated
+uncertainty estimates and do not measure actual human learning.
 
 **Expected research output.** The results determine whether intervention
 choices differ between conditions and whether any difference is accompanied by

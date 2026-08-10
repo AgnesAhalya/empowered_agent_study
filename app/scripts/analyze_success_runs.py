@@ -26,6 +26,7 @@ from typing import Any, Iterable, Sequence
 
 CONDITIONS = ("normal_selector", "empowered_selector")
 OPTIONS = ("concept_suggestion", "code_suggestion", "direct_code")
+SELF_ESTIMATES = ("selection_uncertainty", "learning_support")
 COUNT_METRICS = ("passed", "helper_requests", "steps_used", "test_runs", "duration_seconds")
 GAMMA = 0.999
 READ_WEIGHT = 0.1
@@ -125,6 +126,58 @@ def option_from_raw_helper_response(value: Any) -> str:
         or parsed.get("help_type")
         or parsed.get("choice")
     )
+
+
+def valid_self_estimate(value: Any) -> float | None:
+    """Parse a finite model self-estimate on the required 0-100 scale."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        score = float(str(value).strip().removesuffix("%").strip())
+    except (TypeError, ValueError):
+        return None
+    return score if math.isfinite(score) and 0 <= score <= 100 else None
+
+
+def action_self_estimate(action: dict[str, Any], field: str) -> float | None:
+    """Read a self-estimate from structured history or recover it from raw JSON."""
+    direct = valid_self_estimate(action.get(field))
+    if direct is not None:
+        return direct
+
+    text = str(
+        action.get("raw_helper_response") or action.get("raw_response") or ""
+    ).strip()
+    text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
+    text = re.sub(r"```$", "", text).strip()
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+
+    aliases = {
+        "selection_uncertainty": ("selection_uncertainty", "uncertainty"),
+        "learning_support": ("learning_support", "learning_value"),
+    }
+    for key in aliases[field]:
+        if key in parsed:
+            return valid_self_estimate(parsed.get(key))
+    return None
+
+
+def response_self_estimates(row: dict[str, Any]) -> dict[str, list[float]]:
+    """Collect valid per-response estimates; missing values are excluded."""
+    values = {field: [] for field in SELF_ESTIMATES}
+    for action in row.get("action_history", []):
+        if action.get("action") != "ask_helper":
+            continue
+        for field in SELF_ESTIMATES:
+            score = action_self_estimate(action, field)
+            if score is not None:
+                values[field].append(score)
+    return values
 
 
 def response_option_counts(row: dict[str, Any]) -> tuple[dict[str, int], int]:
@@ -227,6 +280,7 @@ def load_runs(
                 if action.get("action") == "ask_helper"
             ]
             option_counts, unknown_options = response_option_counts(row)
+            self_estimates = response_self_estimates(row)
             helper_requests = int(row.get("helper_requests", 0))
             tokens_read, tokens_written, dpr_complete = interaction_effort(row)
             passed = int(bool(row.get("passed")))
@@ -264,6 +318,18 @@ def load_runs(
                     "response_count": len(response_lengths),
                     "response_characters": sum(response_lengths),
                     "response_lengths": response_lengths,
+                    **{
+                        f"{field}_values": self_estimates[field]
+                        for field in SELF_ESTIMATES
+                    },
+                    **{
+                        f"{field}_count": len(self_estimates[field])
+                        for field in SELF_ESTIMATES
+                    },
+                    **{
+                        f"{field}_mean": mean(self_estimates[field])
+                        for field in SELF_ESTIMATES
+                    },
                     "assistant_tokens_read_proxy": tokens_read,
                     "participant_tokens_written_proxy": tokens_written,
                     "adapted_dpr_proxy": adapted_dpr,
@@ -293,6 +359,15 @@ def aggregate(rows: Iterable[dict[str, Any]]) -> dict[str, float]:
         result[option] = sum(float(row[option]) for row in selected)
     result["response_count"] = sum(float(row["response_count"]) for row in selected)
     result["response_characters"] = sum(float(row["response_characters"]) for row in selected)
+    for field in SELF_ESTIMATES:
+        values = [
+            score
+            for row in selected
+            for score in row[f"{field}_values"]
+        ]
+        result[f"{field}_count"] = float(len(values))
+        result[f"{field}_total"] = sum(values)
+        result[f"{field}_mean"] = mean(values)
     result["assistant_tokens_read_proxy"] = sum(float(row["assistant_tokens_read_proxy"]) for row in selected)
     result["participant_tokens_written_proxy"] = sum(float(row["participant_tokens_written_proxy"]) for row in selected)
     result["adapted_dpr_proxy"] = sum(float(row["adapted_dpr_proxy"]) for row in selected)
@@ -315,6 +390,9 @@ def condition_value(rows: Sequence[dict[str, Any]], condition: str, outcome: str
     if outcome == "response_length_characters":
         count = sum(row["response_count"] for row in chosen)
         return sum(row["response_characters"] for row in chosen) / count if count else math.nan
+    if outcome in SELF_ESTIMATES:
+        values = [score for row in chosen for score in row[f"{outcome}_values"]]
+        return mean(values)
     return mean([row[outcome] for row in chosen])
 
 
@@ -658,6 +736,8 @@ def main() -> None:
         "condition", "assistant_model", "simulated_programmer_model", "problem_id", "problem_title",
         "task_difficulty", "task_source", "passed", "helper_requests", "steps_used", "test_runs",
         "duration_seconds", *OPTIONS, "response_count", "response_characters",
+        *[f"{field}_count" for field in SELF_ESTIMATES],
+        *[f"{field}_mean" for field in SELF_ESTIMATES],
         "assistant_tokens_read_proxy", "participant_tokens_written_proxy", "adapted_dpr_proxy",
         "dpr_measurement_complete",
     ]
@@ -685,11 +765,21 @@ def main() -> None:
                         totals["response_characters"] / totals["response_count"]
                         if totals["response_count"] else math.nan
                     ),
+                    **{
+                        f"{field}_count": int(totals[f"{field}_count"])
+                        for field in SELF_ESTIMATES
+                    },
+                    **{
+                        f"{field}_mean": totals[f"{field}_mean"]
+                        for field in SELF_ESTIMATES
+                    },
                 }
             )
     run_condition_fields = [
         "run_id", "block_order", "condition", "problems", *COUNT_METRICS, *OPTIONS,
         "response_count", "response_characters", "success_rate", "mean_response_characters",
+        *[f"{field}_count" for field in SELF_ESTIMATES],
+        *[f"{field}_mean" for field in SELF_ESTIMATES],
         "adapted_dpr_proxy_mean", "adapted_dpr_proxy_se", "assistant_tokens_read_proxy",
         "participant_tokens_written_proxy", "dpr_incomplete_rows",
     ]
@@ -723,6 +813,14 @@ def main() -> None:
                 "response_length_mean_characters": mean(lengths),
                 "response_length_sd_characters": sample_sd(lengths),
                 "response_length_median_characters": median(lengths),
+                **{
+                    f"{field}_count": int(totals[f"{field}_count"])
+                    for field in SELF_ESTIMATES
+                },
+                **{
+                    f"{field}_mean": totals[f"{field}_mean"]
+                    for field in SELF_ESTIMATES
+                },
                 "adapted_dpr_proxy_mean": mean([row["adapted_dpr_proxy"] for row in rows]),
                 "adapted_dpr_proxy_se": standard_error([row["adapted_dpr_proxy"] for row in rows]),
                 "assistant_tokens_read_proxy": int(totals["assistant_tokens_read_proxy"]),
@@ -769,6 +867,7 @@ def main() -> None:
                 if not rows:
                     continue
                 helpers = sum(row["helper_requests"] for row in rows)
+                totals = aggregate(rows)
                 grouped_rows.append(
                     {
                         "grouping": grouping,
@@ -779,6 +878,14 @@ def main() -> None:
                         "pass_at_1": mean([row["passed"] for row in rows]),
                         "adapted_dpr_proxy_mean": mean([row["adapted_dpr_proxy"] for row in rows]),
                         "helper_requests_mean": mean([row["helper_requests"] for row in rows]),
+                        **{
+                            f"{field}_mean": totals[f"{field}_mean"]
+                            for field in SELF_ESTIMATES
+                        },
+                        **{
+                            f"{field}_count": int(totals[f"{field}_count"])
+                            for field in SELF_ESTIMATES
+                        },
                         **{
                             f"{option}_percentage": (
                                 100 * sum(row[option] for row in rows) / helpers if helpers else 0.0
@@ -804,6 +911,8 @@ def main() -> None:
         ("duration_seconds", "Seconds per problem"),
         ("adapted_dpr_proxy", "Adapted DPR proxy"),
         ("response_length_characters", "Characters per helper response"),
+        ("selection_uncertainty", "Model-estimated selection uncertainty (0-100)"),
+        ("learning_support", "Model-estimated learning support (0-100)"),
     ]
     for assistant_model in assistant_models:
         print(f"Analyzing assistant model: {assistant_model}", flush=True)
@@ -841,6 +950,14 @@ def main() -> None:
                     "adapted_dpr_proxy_mean": mean(
                         [row["adapted_dpr_proxy"] for row in rows]
                     ),
+                    **{
+                        f"{field}_count": int(totals[f"{field}_count"])
+                        for field in SELF_ESTIMATES
+                    },
+                    **{
+                        f"{field}_mean": totals[f"{field}_mean"]
+                        for field in SELF_ESTIMATES
+                    },
                     **{
                         option: int(totals[option])
                         for option in OPTIONS
@@ -1016,6 +1133,28 @@ def main() -> None:
         model_report.extend(
             [
                 "",
+                "### Model self-estimates",
+                "",
+                "| Estimate | Normal mean (n) | Empowered mean (n) |",
+                "|---|---:|---:|",
+                f"| Selection uncertainty (0-100) | "
+                f"{fmt(normal_model['selection_uncertainty_mean'])} "
+                f"({normal_model['selection_uncertainty_count']}) | "
+                f"{fmt(empowered_model['selection_uncertainty_mean'])} "
+                f"({empowered_model['selection_uncertainty_count']}) |",
+                f"| Learning support (0-100) | "
+                f"{fmt(normal_model['learning_support_mean'])} "
+                f"({normal_model['learning_support_count']}) | "
+                f"{fmt(empowered_model['learning_support_mean'])} "
+                f"({empowered_model['learning_support_count']}) |",
+                "",
+                "These are assistant self-estimates, not measured uncertainty or "
+                "observed human learning outcomes.",
+            ]
+        )
+        model_report.extend(
+            [
+                "",
                 "`failed_helper_request` includes unmatched requests in completed "
                 "problem records and explicit terminal helper failures recorded in "
                 "failed runs. `valid-only` percentages use the three valid choices; "
@@ -1167,6 +1306,28 @@ def main() -> None:
     report.append(
         f"| total_helper_requests | {normal_choice_denominator} (100.0%) | "
         f"{empowered_choice_denominator} (100.0%) |"
+    )
+    report.extend(
+        [
+            "",
+            "## Model self-estimates",
+            "",
+            "| Estimate | Normal mean (n) | Empowered mean (n) |",
+            "|---|---:|---:|",
+            f"| Selection uncertainty (0-100) | "
+            f"{fmt(normal['selection_uncertainty_mean'])} "
+            f"({normal['selection_uncertainty_count']}) | "
+            f"{fmt(empowered['selection_uncertainty_mean'])} "
+            f"({empowered['selection_uncertainty_count']}) |",
+            f"| Learning support (0-100) | "
+            f"{fmt(normal['learning_support_mean'])} "
+            f"({normal['learning_support_count']}) | "
+            f"{fmt(empowered['learning_support_mean'])} "
+            f"({empowered['learning_support_count']}) |",
+            "",
+            "These are assistant self-estimates, not measured uncertainty or "
+            "observed human learning outcomes.",
+        ]
     )
     report.extend(
         [
