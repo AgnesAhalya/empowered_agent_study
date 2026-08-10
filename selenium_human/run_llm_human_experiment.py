@@ -83,12 +83,6 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
-        "--max-steps",
-        type=int,
-        default=30,
-        help="Maximum simulated-programmer actions per problem (default: 30).",
-    )
-    parser.add_argument(
         "--decision-attempts",
         type=int,
         default=3,
@@ -318,7 +312,6 @@ def run_problem(
     problem_id: str,
     problem_index: int,
     total_problems: int,
-    max_steps: int,
     reset: bool,
     deadline: Optional[float] = None,
 ) -> Dict[str, Any]:
@@ -352,7 +345,9 @@ def run_problem(
 
     print(f"\nProblem {problem_index}/{total_problems}: {problem_id}")
 
-    for step in range(1, max_steps + 1):
+    step = 0
+    while True:
+        step += 1
         if deadline is not None and time.monotonic() >= deadline:
             stopped_reason = "duration_limit_reached"
             break
@@ -479,7 +474,6 @@ def run_problem(
         "finished_at": finished_at,
         "passed": passed,
         "steps_used": len(history),
-        "max_steps": max_steps,
         "helper_requests": helper_requests,
         "test_runs": test_runs,
         "action_counts": action_counts,
@@ -581,7 +575,6 @@ def run_single_experiment(
             "simulated_programmer_model": agent.config.model,
             "simulated_programmer_max_tokens": agent.config.max_tokens,
             "simulated_programmer_raw_logs": "llm_raw_runs",
-            "max_steps_per_problem": args.max_steps,
             "decision_attempts": args.decision_attempts,
             "problem_retries": args.problem_retries,
             "duration_minutes": args.duration_minutes,
@@ -615,7 +608,6 @@ def run_single_experiment(
                         problem_id=problem_id,
                         problem_index=problem_index,
                         total_problems=EXPECTED_PROBLEM_COUNT,
-                        max_steps=args.max_steps,
                         reset=True,
                         deadline=problem_deadline,
                     )
@@ -656,7 +648,6 @@ def run_single_experiment(
                             problem_id=problem_id,
                             problem_index=problem_index,
                             total_problems=EXPECTED_PROBLEM_COUNT,
-                            max_steps=args.max_steps,
                             reset=False,
                             deadline=problem_deadline,
                         )
@@ -805,8 +796,6 @@ def main() -> None:
     args = parse_args()
     if args.runs < 1:
         raise ValueError("--runs must be at least 1")
-    if args.max_steps < 1:
-        raise ValueError("--max-steps must be at least 1")
     if args.decision_attempts < 1:
         raise ValueError("--decision-attempts must be at least 1")
     if args.problem_retries < 0:

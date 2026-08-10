@@ -1,0 +1,121 @@
+name: Run cloud experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      participant:
+        description: Participant/result name (use a new name for each batch)
+        required: true
+        default: cloud_pilot_001
+        type: string
+      runs:
+        description: Number of ten-problem runs
+        required: true
+        default: 1
+        type: number
+      duration_minutes:
+        description: Total time limit per run, divided across ten problems
+        required: true
+        default: 30
+        type: number
+      assistant_model:
+        description: Model used by the normal and empowered assistants
+        required: true
+        default: deepseek/deepseek-chat-v3.1
+        type: string
+      participant_model:
+        description: Model simulating the programmer
+        required: true
+        default: deepseek/deepseek-chat-v3.1
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ inputs.assistant_model }}
+      HUMAN_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      HUMAN_LLM_MODEL: ${{ inputs.participant_model }}
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            selenium_human/requirements-selenium.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r selenium_human/requirements-selenium.txt
+
+      - name: Rebuild the fixed study problems
+        run: |
+          python app/scripts/build_study_dataset.py \
+            --count 8 \
+            --seed 42 \
+            --split test \
+            --stream-limit 50 \
+            --clear-old-lcb \
+            --include-reference-problems
+
+      - name: Check secret
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "OPENROUTER_API_KEY is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Start study application
+        run: |
+          python -m app.main > server.log 2>&1 &
+          echo $! > server.pid
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:8000/health > health.json; then
+              cat health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Run experiment
+        env:
+          PARTICIPANT: ${{ inputs.participant }}
+          RUNS: ${{ inputs.runs }}
+          DURATION_MINUTES: ${{ inputs.duration_minutes }}
+        run: |
+          python selenium_human/run_llm_human_experiment.py \
+            --participant "$PARTICIPANT" \
+            --runs "$RUNS" \
+            --problems all \
+            --decision-attempts 3 \
+            --problem-retries 3 \
+            --duration-minutes "$DURATION_MINUTES" \
+            --headless
+
+      - name: Upload experiment results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experiment-results-${{ github.run_number }}
+          path: |
+            selenium_runs/
+            logs/
+            submissions/
+            server.log
+            health.json
+          if-no-files-found: warn
+          retention-days: 30

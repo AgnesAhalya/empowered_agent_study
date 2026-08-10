@@ -435,7 +435,20 @@ def main() -> None:
         help="Patch frontend/app.js const PROBLEM_IDS if present",
     )
 
+    parser.add_argument(
+        "--include-reference-problems",
+        action="store_true",
+        help=(
+            "Create the curated ten-problem study by placing Lava Trap before "
+            "the first four sampled problems and Special Keyboard before the "
+            "remaining four. Requires --count 8."
+        ),
+    )
+
     args = parser.parse_args()
+
+    if args.include_reference_problems and args.count != 8:
+        raise SystemExit("--include-reference-problems requires --count 8")
 
     project_root = Path(args.project_root).resolve()
     out_dir = project_root / args.out
@@ -490,16 +503,49 @@ def main() -> None:
 
     selected_ids = [problem["id"] for problem in selected_lcb]
 
+    if args.include_reference_problems:
+        reference_dir = project_root / "ref_paper_problems"
+        reference_ids = ["paper_lava_trap", "paper_special_keyboard"]
+
+        for problem_id in reference_ids:
+            source_path = reference_dir / f"{problem_id}.json"
+            if not source_path.exists():
+                raise SystemExit(f"Missing reference problem: {source_path}")
+            with source_path.open(encoding="utf-8") as source_file:
+                write_json(out_dir / source_path.name, json.load(source_file))
+
+        selected_ids = [
+            reference_ids[0],
+            *selected_ids[:4],
+            reference_ids[1],
+            *selected_ids[4:],
+        ]
+
     manifest = {
         "name": "livecodebench_random_streamed",
-        "description": "Random LiveCodeBench LeetCode-style problems streamed from a small raw row pool.",
+        "description": (
+            "Two balanced study sets containing the reference paper problems "
+            "and LiveCodeBench problems."
+            if args.include_reference_problems
+            else "Random LiveCodeBench LeetCode-style problems streamed from a small raw row pool."
+        ),
         "seed": args.seed,
         "stream_limit": args.stream_limit,
         "total_count": len(selected_ids),
-        "compulsory_problem_ids": [],
+        "compulsory_problem_ids": (
+            ["paper_lava_trap", "paper_special_keyboard"]
+            if args.include_reference_problems
+            else []
+        ),
         "livecodebench_count": len(selected_lcb),
         "problem_ids": selected_ids,
     }
+
+    if args.include_reference_problems:
+        manifest["sets"] = [
+            {"id": 1, "problem_ids": selected_ids[:5]},
+            {"id": 2, "problem_ids": selected_ids[5:]},
+        ]
 
     write_json(out_dir / "study_manifest.json", manifest)
     write_json(out_dir / "study_problem_ids.json", selected_ids)
@@ -512,7 +558,8 @@ def main() -> None:
     print("\nCreated study dataset:")
 
     for index, problem_id in enumerate(selected_ids, start=1):
-        print(f"{index:02d}. {problem_id} [LCB]")
+        source_label = "reference" if problem_id.startswith("paper_") else "LCB"
+        print(f"{index:02d}. {problem_id} [{source_label}]")
 
     print(f"\nManifest: {out_dir / 'study_manifest.json'}")
     print(f"Problem IDs: {out_dir / 'study_problem_ids.json'}")

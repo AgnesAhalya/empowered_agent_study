@@ -42,7 +42,9 @@ survey state, and problem position cannot carry over from an earlier run.
 For multiple runs, AB and BA assignments are kept as balanced as possible and
 randomly shuffled. With an odd number of runs, the additional assignment is
 selected randomly. The simulated-participant model, assistant model, task
-order, starter code, tests, step limit, and retry limit remain fixed.
+order, starter code, tests, time limit, and retry limit remain fixed. The runner
+records the number of steps taken but does not impose a maximum step count;
+each problem's allocated time is the execution constraint.
 
 **Recorded measures.** Response-type counts and percentages, assistant response
 length, helper requests, simulated-user actions, code states, test attempts,
@@ -117,6 +119,13 @@ python selenium_human/run_llm_human_experiment.py \
   its limit is recorded as failed with `stopped_reason=duration_limit_reached`,
   and the runner continues to the next problem. `0` disables the limit.
 - There is no user-facing condition parameter.
+
+### Running in GitHub Actions
+
+The manual `Run cloud experiment` workflow rebuilds the fixed study dataset,
+starts the application, runs Selenium with headless Chrome, and uploads the run
+folders as a downloadable artifact. Add `OPENROUTER_API_KEY` as a repository
+Actions secret before starting the workflow. Do not commit the key or `.env`.
 
 ## Results Storage
 
