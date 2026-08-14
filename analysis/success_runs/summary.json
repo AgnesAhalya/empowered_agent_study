@@ -1,0 +1,180 @@
+{
+  "run_count": 80,
+  "problem_count": 800,
+  "assignments": {
+    "BA": 40,
+    "AB": 40
+  },
+  "conditions": [
+    {
+      "condition": "normal_selector",
+      "problems": 400,
+      "passed": 300,
+      "success_rate": 0.75,
+      "success_rate_ci95_low": 0.7053228670693259,
+      "success_rate_ci95_high": 0.7899209857635259,
+      "success_rate_run_cluster_se": 0.0262654415101197,
+      "helper_requests": 189,
+      "helper_requests_mean_per_problem": 0.4725,
+      "helper_requests_median_per_problem": 0.0,
+      "steps_mean_per_problem": 2.8525,
+      "duration_mean_seconds": 119.2,
+      "duration_median_seconds": 41.0,
+      "response_length_mean_characters": 581.2962962962963,
+      "response_length_sd_characters": 794.7979383499674,
+      "response_length_median_characters": 486,
+      "selection_uncertainty_count": 184,
+      "learning_support_count": 184,
+      "selection_uncertainty_mean": 9.103260869565217,
+      "learning_support_mean": 83.96739130434783,
+      "adapted_dpr_proxy_mean": 0.7039996001733315,
+      "adapted_dpr_proxy_se": 0.020701978008545528,
+      "assistant_tokens_read_proxy": 25009,
+      "participant_tokens_written_proxy": 53358,
+      "dpr_incomplete_rows": 35,
+      "concept_suggestion": 85,
+      "code_suggestion": 65,
+      "direct_code": 39
+    },
+    {
+      "condition": "empowered_selector",
+      "problems": 400,
+      "passed": 302,
+      "success_rate": 0.755,
+      "success_rate_ci95_low": 0.710557459419624,
+      "success_rate_ci95_high": 0.7945912704698848,
+      "success_rate_run_cluster_se": 0.026618495520924323,
+      "helper_requests": 176,
+      "helper_requests_mean_per_problem": 0.44,
+      "helper_requests_median_per_problem": 0.0,
+      "steps_mean_per_problem": 2.7775,
+      "duration_mean_seconds": 133.2375,
+      "duration_median_seconds": 40.5,
+      "response_length_mean_characters": 626.2159090909091,
+      "response_length_sd_characters": 709.3455325477524,
+      "response_length_median_characters": 537.5,
+      "selection_uncertainty_count": 176,
+      "learning_support_count": 176,
+      "selection_uncertainty_mean": 9.943181818181818,
+      "learning_support_mean": 83.38068181818181,
+      "adapted_dpr_proxy_mean": 0.7109702287478017,
+      "adapted_dpr_proxy_se": 0.020457323215466238,
+      "assistant_tokens_read_proxy": 25408,
+      "participant_tokens_written_proxy": 49305,
+      "dpr_incomplete_rows": 21,
+      "concept_suggestion": 91,
+      "code_suggestion": 57,
+      "direct_code": 28
+    }
+  ],
+  "ellis_aligned_effects": [
+    {
+      "outcome": "pass_at_1",
+      "label": "Pass@1",
+      "normal": 0.75,
+      "empowered": 0.755,
+      "difference_empowered_minus_normal": 0.0050000000000000044,
+      "difference_ci95_low_run_cluster_bootstrap": -0.07499999999999996,
+      "difference_ci95_high_run_cluster_bootstrap": 0.08499999999999996
+    },
+    {
+      "outcome": "adapted_dpr_proxy",
+      "label": "Adapted DPR proxy",
+      "normal": 0.7039996001733315,
+      "empowered": 0.7109702287478017,
+      "difference_empowered_minus_normal": 0.006970628574470172,
+      "difference_ci95_low_run_cluster_bootstrap": -0.07230872403096444,
+      "difference_ci95_high_run_cluster_bootstrap": 0.08395748544299309
+    },
+    {
+      "outcome": "helper_requests",
+      "label": "Helper requests per problem",
+      "normal": 0.4725,
+      "empowered": 0.44,
+      "difference_empowered_minus_normal": -0.03249999999999997,
+      "difference_ci95_low_run_cluster_bootstrap": -0.20249999999999996,
+      "difference_ci95_high_run_cluster_bootstrap": 0.13749999999999996
+    },
+    {
+      "outcome": "steps_used",
+      "label": "Steps per problem",
+      "normal": 2.8525,
+      "empowered": 2.7775,
+      "difference_empowered_minus_normal": -0.07500000000000018,
+      "difference_ci95_low_run_cluster_bootstrap": -0.5500000000000003,
+      "difference_ci95_high_run_cluster_bootstrap": 0.3999999999999999
+    },
+    {
+      "outcome": "duration_seconds",
+      "label": "Seconds per problem",
+      "normal": 119.2,
+      "empowered": 133.2375,
+      "difference_empowered_minus_normal": 14.037500000000009,
+      "difference_ci95_low_run_cluster_bootstrap": -31.552499999999995,
+      "difference_ci95_high_run_cluster_bootstrap": 62.32499999999999
+    },
+    {
+      "outcome": "response_length_characters",
+      "label": "Characters per helper response",
+      "normal": 581.2962962962963,
+      "empowered": 626.2159090909091,
+      "difference_empowered_minus_normal": 44.91961279461282,
+      "difference_ci95_low_run_cluster_bootstrap": -133.2548942320326,
+      "difference_ci95_high_run_cluster_bootstrap": 214.2890173410405
+    }
+  ],
+  "model_level_analysis": {
+    "assistant_model_count": 4,
+    "condition_summary_file": "model_level_condition_summary.csv",
+    "effects_file": "model_level_effects.csv",
+    "report_file": "model_level_report.md"
+  },
+  "failed_run_analysis": {
+    "output_directory": "analysis/failed_runs",
+    "terminal_helper_request_failures_by_condition": {},
+    "failed_run_count": 0,
+    "classification_counts": {},
+    "technical_runs_excluded_from_performance": 0,
+    "nontechnical_failure_problem_outcomes": 0,
+    "nontechnical_failure_passed": 0,
+    "nontechnical_failure_failed": 0,
+    "unfinished_counted_as_pass_at_1_failure": 0,
+    "by_condition": [
+      {
+        "condition": "normal_selector",
+        "problem_outcomes": 0,
+        "passed": 0,
+        "failed": 0,
+        "pass_at_1": null,
+        "observed_outcomes": 0,
+        "unfinished_counted_as_failure": 0
+      },
+      {
+        "condition": "empowered_selector",
+        "problem_outcomes": 0,
+        "passed": 0,
+        "failed": 0,
+        "pass_at_1": null,
+        "observed_outcomes": 0,
+        "unfinished_counted_as_failure": 0
+      }
+    ]
+  },
+  "acceptance_rate": {
+    "available": false,
+    "reason": "No explicit accept/reject action was recorded."
+  },
+  "dpr": {
+    "exact_available": false,
+    "proxy_reported": true,
+    "gamma": 0.999,
+    "read_weight": 0.1,
+    "write_weight": 0.5,
+    "tokenizer": "regex lexical proxy: \\w+|[^\\w\\s]"
+  },
+  "noninferiority": {
+    "performed": false,
+    "reason": "No preregistered margin."
+  },
+  "warnings": []
+}
