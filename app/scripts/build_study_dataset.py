@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -330,6 +331,22 @@ def load_livecodebench(
         ) from exc
 
 
+def parse_iso_date(value: Any) -> Optional[date]:
+    """Parse a benchmark contest date without accepting ambiguous formats."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+    except ValueError:
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+
+
 def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -412,6 +429,15 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--min-contest-date",
+        type=date.fromisoformat,
+        help=(
+            "Keep only problems with a parseable contest_date on or after "
+            "this YYYY-MM-DD date. The build fails if too few remain."
+        ),
+    )
+
+    parser.add_argument(
         "--max-tests",
         type=int,
         default=5,
@@ -427,6 +453,15 @@ def main() -> None:
         "--clear-old-lcb",
         action="store_true",
         help="Delete old lcb_*.json files before writing new sample",
+    )
+
+    parser.add_argument(
+        "--clear-output-problems",
+        action="store_true",
+        help=(
+            "Delete existing problem JSON objects from the output directory "
+            "before building. Metadata files are overwritten later."
+        ),
     )
 
     parser.add_argument(
@@ -454,6 +489,15 @@ def main() -> None:
     out_dir = project_root / args.out
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.clear_output_problems:
+        for old_file in out_dir.glob("*.json"):
+            try:
+                old_value = json.loads(old_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(old_value, dict) and old_value.get("id"):
+                old_file.unlink()
+
     if args.clear_old_lcb:
         for old_file in out_dir.glob("lcb_*.json"):
             old_file.unlink()
@@ -478,6 +522,11 @@ def main() -> None:
 
         if not converted:
             continue
+
+        if args.min_contest_date is not None:
+            contest_date = parse_iso_date(converted["livecodebench"].get("contest_date"))
+            if contest_date is None or contest_date < args.min_contest_date:
+                continue
 
         problem_id = converted["id"]
 
@@ -531,6 +580,11 @@ def main() -> None:
         ),
         "seed": args.seed,
         "stream_limit": args.stream_limit,
+        "minimum_contest_date": (
+            args.min_contest_date.isoformat()
+            if args.min_contest_date is not None
+            else None
+        ),
         "total_count": len(selected_ids),
         "compulsory_problem_ids": (
             ["paper_lava_trap", "paper_special_keyboard"]

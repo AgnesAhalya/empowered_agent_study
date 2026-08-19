@@ -63,6 +63,56 @@ advance.
 on the selected models and prompts, and ten short tasks do not represent all
 programming work. This phase measures assistant behavior, not perceived agency.
 
+### Statistical Analysis Plan
+
+The primary performance outcome is whether each problem is passed on its first
+study attempt (Pass@1). Because this outcome is binary and observations repeat
+within runs and problems, the primary test is a mixed-effects logistic
+regression. Condition (normal or empowered) is the main effect. Period,
+AB/BA sequence, assistant model, simulated-participant model, and task
+difficulty are included as fixed effects; run and problem receive random
+intercepts. Report the adjusted condition effect, 95% confidence interval, and
+p-value, together with the unadjusted success rates and their difference.
+
+A paired t-test is reported only as a simple supplementary analysis. For each
+completed run, first calculate the outcome separately across its five normal
+problems and five empowered problems. Subtract the normal value from the
+empowered value, then test whether the mean of these run-level differences is
+zero. This pairing is appropriate because the two condition blocks belong to
+the same run. It does not, however, fully account for problem difficulty,
+period, model, or the binary form of Pass@1, so it is not the primary evidence
+for the performance claim. The supplementary script also applies paired
+t-tests to run-level helper requests, steps, duration, and the adapted DPR
+proxy. These secondary tests are exploratory and should be interpreted with
+their effect sizes and confidence intervals, not from p-values alone.
+
+Response type is analyzed with a multinomial mixed-effects model. Count
+outcomes such as helper requests and steps use Poisson or negative-binomial
+mixed models, depending on overdispersion. Positively skewed continuous
+outcomes such as duration and response length use log-transformed mixed models
+or a prespecified robust alternative.
+
+For Phase 2 questionnaire outcomes, a paired t-test may be used for a
+predefined approximately continuous scale score when the within-participant
+condition differences are reasonably symmetric and have no severe outliers.
+Individual Likert items should not automatically be treated as continuous
+scale scores; an ordinal mixed model is preferable for individual ordinal
+items.
+
+Statistical significance does not establish equivalence. Any claim that
+empowered prompting preserves performance requires a noninferiority margin
+chosen before examining the confirmatory results and a corresponding
+noninferiority analysis. Incorrect and unfinished solutions remain failures;
+only genuine technical failures are excluded and reported separately.
+
+The implemented Phase 1 GLMM uses a Bayesian variational approximation and
+therefore reports an odds ratio, 95% credible interval, adjusted probabilities,
+and the posterior probability that the condition coefficient is positive. It
+does not label a posterior probability as a frequentist p-value. If a
+frequentist p-value is required by the final analysis specification, the same
+fixed- and random-effects structure must instead be fitted with a validated
+frequentist binomial-GLMM implementation, and that change should be documented.
+
 ## Phase 2: Human Participants
 
 **Primary research question.** Does empowerment-oriented prompting improve

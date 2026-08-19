@@ -1,0 +1,203 @@
+name: Run fresh cloud experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      participant:
+        description: Participant/result name (use a new name for each batch)
+        required: true
+        default: v1_cloud_pilot_001
+        type: string
+      runs:
+        description: Number of ten-problem runs (minimum 2 for paired t-test)
+        required: true
+        default: 4
+        type: number
+      duration_minutes:
+        description: Total time limit per run, divided across ten problems
+        required: true
+        default: 30
+        type: number
+      assistant_model:
+        description: Model used by the Normal and Empowered assistants
+        required: true
+        default: deepseek/deepseek-chat-v3.1
+        type: string
+      participant_model:
+        description: Model simulating the programmer
+        required: true
+        default: qwen/qwen3-32b
+        type: string
+      minimum_contest_date:
+        description: Earliest allowed original problem date (YYYY-MM-DD)
+        required: true
+        default: "2026-04-03"
+        type: string
+      dataset:
+        description: Hugging Face dataset containing LiveCodeBench-format rows
+        required: true
+        default: livecodebench/code_generation_lite
+        type: string
+      stream_limit:
+        description: Maximum benchmark rows to inspect for eligible problems
+        required: true
+        default: 5000
+        type: number
+      dataset_seed:
+        description: Fixed sampling seed; keep unchanged across model batches
+        required: true
+        default: 20260403
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ inputs.assistant_model }}
+      HUMAN_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      HUMAN_LLM_MODEL: ${{ inputs.participant_model }}
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-analysis.in
+            selenium_human/requirements-selenium.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            -r requirements.txt \
+            -r requirements-analysis.in \
+            -r selenium_human/requirements-selenium.txt
+
+      - name: Validate analysis inputs
+        env:
+          RUNS: ${{ inputs.runs }}
+        run: |
+          if [ "$RUNS" -lt 2 ]; then
+            echo "At least 2 completed run pairs are required for a paired t-test."
+            exit 1
+          fi
+
+      - name: Check API secret
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "OPENROUTER_API_KEY is missing. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Build ten fresh study problems
+        env:
+          DATASET: ${{ inputs.dataset }}
+          DATASET_SEED: ${{ inputs.dataset_seed }}
+          MINIMUM_CONTEST_DATE: ${{ inputs.minimum_contest_date }}
+          STREAM_LIMIT: ${{ inputs.stream_limit }}
+        run: |
+          python app/scripts/build_study_dataset.py \
+            --dataset "$DATASET" \
+            --count 10 \
+            --seed "$DATASET_SEED" \
+            --split test \
+            --stream-limit "$STREAM_LIMIT" \
+            --min-contest-date "$MINIMUM_CONTEST_DATE" \
+            --max-tests 5 \
+            --include-private \
+            --clear-output-problems \
+            --clear-old-lcb | tee dataset_build.log
+
+      - name: Verify selected problem dates
+        env:
+          MINIMUM_CONTEST_DATE: ${{ inputs.minimum_contest_date }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from datetime import date, datetime
+          from pathlib import Path
+
+          minimum = date.fromisoformat(os.environ["MINIMUM_CONTEST_DATE"])
+          manifest = json.loads(Path("problems/study_manifest.json").read_text())
+          problem_ids = manifest["problem_ids"]
+          if len(problem_ids) != 10:
+              raise SystemExit(f"Expected 10 selected problems, found {len(problem_ids)}")
+
+          for problem_id in problem_ids:
+              problem = json.loads(Path(f"problems/{problem_id}.json").read_text())
+              raw_date = problem.get("livecodebench", {}).get("contest_date")
+              if not raw_date:
+                  raise SystemExit(f"{problem_id} has no contest_date")
+              contest_date = datetime.fromisoformat(str(raw_date).replace("Z", "+00:00")).date()
+              if contest_date < minimum:
+                  raise SystemExit(
+                      f"{problem_id} is dated {contest_date}, before required {minimum}"
+                  )
+              print(f"{problem_id}: {contest_date}")
+          PY
+
+      - name: Start study application
+        run: |
+          python -m app.main > server.log 2>&1 &
+          echo $! > server.pid
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:8000/health > health.json; then
+              cat health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Run experiment
+        env:
+          PARTICIPANT: ${{ inputs.participant }}
+          RUNS: ${{ inputs.runs }}
+          DURATION_MINUTES: ${{ inputs.duration_minutes }}
+        run: |
+          python selenium_human/run_llm_human_experiment.py \
+            --participant "$PARTICIPANT" \
+            --runs "$RUNS" \
+            --problems all \
+            --decision-attempts 3 \
+            --problem-retries 3 \
+            --duration-minutes "$DURATION_MINUTES" \
+            --headless
+
+      - name: Run analysis commands (descriptive, t-test, mixed effects)
+        env:
+          ANALYSIS_ROOT: analysis/fresh_workflow
+        run: |
+          python app/scripts/analyze_success_runs.py \
+            --input selenium_runs/success \
+            --output "$ANALYSIS_ROOT/success_runs"
+
+      - name: Upload experiment results and frozen problem set
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fresh-experiment-results-${{ github.run_number }}
+          path: |
+            selenium_runs/
+            logs/
+            submissions/
+            problems/
+            analysis/fresh_workflow/
+            dataset_build.log
+            server.log
+            health.json
+          if-no-files-found: warn
+          retention-days: 30

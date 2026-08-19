@@ -1,7 +1,9 @@
 """Analyze completed Phase 1 empowerment-study runs.
 
-This script uses only the Python standard library. It reads the authoritative
-``result.jsonl`` files and writes tidy CSV extracts and descriptive effects.
+The descriptive analysis uses only the Python standard library. It reads the
+authoritative ``result.jsonl`` files and writes tidy CSV extracts and
+descriptive effects. By default, it then runs the paired t-tests and the
+mixed-effects logistic regression as follow-up analyses.
 
 Run from the repository root:
 
@@ -18,6 +20,8 @@ import math
 import random
 import re
 import statistics
+import subprocess
+import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -49,7 +53,53 @@ def parse_args() -> argparse.Namespace:
         default=Path("analysis/success_runs"),
         help="Directory for generated analysis files (default: %(default)s)",
     )
+    parser.add_argument(
+        "--skip-inferential",
+        action="store_true",
+        help="Write only the descriptive analysis; do not run t-tests or the GLMM.",
+    )
     return parser.parse_args()
+
+
+def run_inferential_analyses(descriptive_output: Path) -> None:
+    """Run the t-test and GLMM using files produced by this analysis."""
+    script_dir = Path(__file__).resolve().parent
+    analysis_root = descriptive_output.parent
+    commands = (
+        (
+            "paired t-tests",
+            [
+                sys.executable,
+                str(script_dir / "analyze_paired_t_tests.py"),
+                "--input",
+                str(descriptive_output / "run_condition_summary.csv"),
+                "--output",
+                str(analysis_root / "supplementary_t_tests"),
+            ],
+        ),
+        (
+            "mixed-effects logistic regression",
+            [
+                sys.executable,
+                str(script_dir / "analyze_mixed_logistic.py"),
+                "--input",
+                str(descriptive_output / "problem_level.csv"),
+                "--output",
+                str(analysis_root / "mixed_effects_logistic"),
+            ],
+        ),
+    )
+    for label, command in commands:
+        print(f"Running {label}...", flush=True)
+        try:
+            subprocess.run(command, check=True)
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit(
+                f"The automatic {label} step failed with exit code "
+                f"{exc.returncode}. Install optional analysis dependencies with "
+                f"'{sys.executable} -m pip install -r requirements-analysis.in', "
+                "then rerun analyze_success_runs.py."
+            ) from None
 
 
 def mean(values: Sequence[float]) -> float:
@@ -1404,6 +1454,8 @@ def main() -> None:
     print(f"Failed-run report: {failure_output / 'report.md'}")
     if warnings:
         print(f"Warnings: {len(warnings)} (see summary.json)")
+    if not args.skip_inferential:
+        run_inferential_analyses(args.output)
 
 
 if __name__ == "__main__":
