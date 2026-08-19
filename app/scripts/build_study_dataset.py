@@ -539,9 +539,16 @@ def main() -> None:
     print(f"Found {len(candidates)} convertible LeetCode-style LiveCodeBench problems")
 
     if len(candidates) < args.count:
+        date_requirement = (
+            f" dated on or after {args.min_contest_date.isoformat()}"
+            if args.min_contest_date is not None
+            else ""
+        )
         raise SystemExit(
-            f"Only found {len(candidates)} convertible problems from {args.stream_limit} streamed rows, "
-            f"but --count is {args.count}. Try increasing --stream-limit to 100 or 200."
+            f"Only found {len(candidates)} convertible LeetCode-style problems"
+            f"{date_requirement} from {args.stream_limit} streamed rows, "
+            f"but --count is {args.count}. Increase --stream-limit or select a "
+            "newer compatible dataset."
         )
 
     rng = random.Random(args.seed)
