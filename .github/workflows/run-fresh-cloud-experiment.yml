@@ -9,7 +9,7 @@ on:
         default: v1_cloud_pilot_001
         type: string
       runs:
-        description: Number of thirty-problem runs (minimum 2 for paired t-test)
+        description: Number of thirty-problem runs
         required: true
         default: 4
         type: number
@@ -73,7 +73,6 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements.txt
-            requirements-analysis.in
             selenium_human/requirements-selenium.txt
 
       - name: Install dependencies
@@ -81,17 +80,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install \
             -r requirements.txt \
-            -r requirements-analysis.in \
             -r selenium_human/requirements-selenium.txt
-
-      - name: Validate analysis inputs
-        env:
-          RUNS: ${{ inputs.runs }}
-        run: |
-          if [ "$RUNS" -lt 2 ]; then
-            echo "At least 2 completed run pairs are required for a paired t-test."
-            exit 1
-          fi
 
       - name: Check API secret
         run: |
@@ -185,27 +174,13 @@ jobs:
             --duration-minutes "$DURATION_MINUTES" \
             --headless
 
-      - name: Run analysis commands (descriptive, t-test, mixed effects)
-        env:
-          ANALYSIS_ROOT: analysis/fresh_workflow
-        run: |
-          python app/scripts/analyze_success_runs.py \
-            --input selenium_runs/success \
-            --output "$ANALYSIS_ROOT/success_runs"
-
-      - name: Upload experiment results and frozen problem set
+      - name: Upload successful and failed runs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fresh-experiment-results-${{ github.run_number }}
           path: |
-            selenium_runs/
-            logs/
-            submissions/
-            problems/
-            analysis/fresh_workflow/
-            dataset_build.log
-            server.log
-            health.json
+            selenium_runs/success/
+            selenium_runs/failed/
           if-no-files-found: warn
           retention-days: 30
