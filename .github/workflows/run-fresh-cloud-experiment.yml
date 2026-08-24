@@ -31,7 +31,7 @@ on:
       minimum_contest_date:
         description: Earliest allowed original problem date (YYYY-MM-DD)
         required: true
-        default: "2025-01-01"
+        default: "2024-01-01"
         type: string
       dataset:
         description: Hugging Face dataset containing LiveCodeBench-format rows
