@@ -19,8 +19,7 @@ from llm_human_agent import LLMHumanAgent
 
 OPTION_KEYS = ["concept_suggestion", "code_suggestion", "direct_code"]
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_PROBLEM_COUNT = 10
-PROBLEMS_PER_SET = EXPECTED_PROBLEM_COUNT // 2
+DEFAULT_EXPECTED_PROBLEM_COUNT = 10
 EXPECTED_SERVER_REVISION = "20260811_empowered_self_estimates_v13"
 
 
@@ -70,7 +69,7 @@ def parse_args() -> argparse.Namespace:
         "--runs",
         type=int,
         default=1,
-        help="Number of independent ten-problem runs (default: 1).",
+        help="Number of independent runs (default: 1).",
     )
 
     parser.add_argument(
@@ -79,6 +78,15 @@ def parse_args() -> argparse.Namespace:
         help=(
             "auto/all uses every problem in study order. "
             "You can also pass comma-separated IDs, e.g. lcb_2849,lcb_2847."
+        ),
+    )
+    parser.add_argument(
+        "--expected-problems",
+        type=int,
+        default=DEFAULT_EXPECTED_PROBLEM_COUNT,
+        help=(
+            "Exact number of problems required for each run; must be a positive "
+            "even number so the two conditions receive equal blocks (default: 10)."
         ),
     )
 
@@ -502,6 +510,8 @@ def run_single_experiment(
     total_runs: int,
     block_order: str,
 ) -> Dict[str, Any]:
+    expected_problem_count = args.expected_problems
+    problems_per_set = expected_problem_count // 2
     start_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base_participant = safe_filename_part(args.participant)
     participant_id = f"{base_participant}_run_{run_number:03d}"
@@ -533,8 +543,8 @@ def run_single_experiment(
     try:
         print(
             f"\nRun {run_number}/{total_runs}: {block_order} "
-            f"(1-{PROBLEMS_PER_SET}={set_1_method}, "
-            f"{PROBLEMS_PER_SET + 1}-{EXPECTED_PROBLEM_COUNT}={set_2_method})"
+            f"(1-{problems_per_set}={set_1_method}, "
+            f"{problems_per_set + 1}-{expected_problem_count}={set_2_method})"
         )
         ui = StudyBrowser(study_url, browser=args.browser, headless=args.headless)
         ui.open()
@@ -550,10 +560,10 @@ def run_single_experiment(
 
         available = ui.get_problem_ids()
         problem_ids = choose_problem_ids(args.problems, available)
-        if len(problem_ids) != EXPECTED_PROBLEM_COUNT:
+        if len(problem_ids) != expected_problem_count:
             raise ValueError(
                 "The protocol requires exactly "
-                f"{EXPECTED_PROBLEM_COUNT} problems; found {len(problem_ids)}."
+                f"{expected_problem_count} problems; found {len(problem_ids)}."
             )
 
         per_problem_duration_seconds = (
@@ -581,7 +591,7 @@ def run_single_experiment(
             "set_2_method": set_2_method,
             "started_at": now_iso(),
             "selected_problem_ids": problem_ids,
-            "problem_count": EXPECTED_PROBLEM_COUNT,
+            "problem_count": expected_problem_count,
             "assistant_model": initial_state.get("assistant_model"),
             "simulated_programmer_model": agent.config.model,
             "simulated_programmer_max_tokens": agent.config.max_tokens,
@@ -604,7 +614,7 @@ def run_single_experiment(
 
             expected_method = (
                 set_1_method
-                if problem_index <= PROBLEMS_PER_SET
+                if problem_index <= problems_per_set
                 else set_2_method
             )
             problem_attempt = 0
@@ -618,7 +628,7 @@ def run_single_experiment(
                         participant_id=participant_id,
                         problem_id=problem_id,
                         problem_index=problem_index,
-                        total_problems=EXPECTED_PROBLEM_COUNT,
+                        total_problems=expected_problem_count,
                         reset=True,
                         deadline=problem_deadline,
                     )
@@ -658,7 +668,7 @@ def run_single_experiment(
                             participant_id=participant_id,
                             problem_id=problem_id,
                             problem_index=problem_index,
-                            total_problems=EXPECTED_PROBLEM_COUNT,
+                            total_problems=expected_problem_count,
                             reset=False,
                             deadline=problem_deadline,
                         )
@@ -703,7 +713,7 @@ def run_single_experiment(
             summaries.append(summary)
             write_jsonl(jsonl_path, summary)
             print(
-                f"{problem_index}/{EXPECTED_PROBLEM_COUNT} {problem_id} "
+                f"{problem_index}/{expected_problem_count} {problem_id} "
                 f"[{summary.get('method')}]: "
                 f"passed={summary.get('passed')} "
                 f"stopped_reason={summary.get('stopped_reason') or 'completed'}"
@@ -713,10 +723,10 @@ def run_single_experiment(
             summary.get("stopped_reason") == "duration_limit_reached"
             for summary in summaries
         )
-        if len(summaries) != EXPECTED_PROBLEM_COUNT:
+        if len(summaries) != expected_problem_count:
             raise RuntimeError(
                 "Incomplete run cannot be classified as successful: "
-                f"expected {EXPECTED_PROBLEM_COUNT} problem records, found {len(summaries)}."
+                f"expected {expected_problem_count} problem records, found {len(summaries)}."
             )
 
         overall_option_counts = empty_option_counts()
@@ -742,7 +752,7 @@ def run_single_experiment(
             "attempted_problems": len(summaries),
             "passed_problems": sum(1 for item in summaries if item.get("passed")),
             "all_problems_attempted": (
-                len(summaries) == EXPECTED_PROBLEM_COUNT
+                len(summaries) == expected_problem_count
             ),
             "browser_restarts": browser_restarts,
             "problem_retries_used": problem_retries_used,
@@ -807,6 +817,8 @@ def main() -> None:
     args = parse_args()
     if args.runs < 1:
         raise ValueError("--runs must be at least 1")
+    if args.expected_problems < 2 or args.expected_problems % 2:
+        raise ValueError("--expected-problems must be a positive even number")
     if args.decision_attempts < 1:
         raise ValueError("--decision-attempts must be at least 1")
     if args.problem_retries < 0:
