@@ -46,7 +46,7 @@ on:
       dataset_seed:
         description: Fixed sampling seed; keep unchanged across model batches
         required: true
-        default: 20250101
+        default: 20240101
         type: number
 
 permissions:
