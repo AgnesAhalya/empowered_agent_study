@@ -9,12 +9,12 @@ on:
         default: v1_cloud_pilot_001
         type: string
       runs:
-        description: Number of thirty-problem runs
+        description: Number of ten-problem runs
         required: true
         default: 4
         type: number
       duration_minutes:
-        description: Total time limit per run, divided across thirty problems
+        description: Total time limit per run, divided across ten problems
         required: true
         default: 30
         type: number
@@ -64,10 +64,10 @@ jobs:
 
     steps:
       - name: Download repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -89,7 +89,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build thirty fresh study problems
+      - name: Build ten fresh study problems
         env:
           DATASET: ${{ inputs.dataset }}
           DATASET_SEED: ${{ inputs.dataset_seed }}
@@ -99,7 +99,7 @@ jobs:
           set -o pipefail
           python app/scripts/build_study_dataset.py \
             --dataset "$DATASET" \
-            --count 30 \
+            --count 10 \
             --seed "$DATASET_SEED" \
             --split test \
             --stream-limit "$STREAM_LIMIT" \
@@ -124,13 +124,13 @@ jobs:
           if not manifest_path.exists():
               raise SystemExit(
                   "Fresh dataset build produced no study manifest. Check the "
-                  "'Build thirty fresh study problems' log; the selected benchmark "
-                  "probably has fewer than thirty eligible post-cutoff tasks."
+                  "'Build ten fresh study problems' log; the selected benchmark "
+                  "probably has fewer than ten eligible post-cutoff tasks."
               )
           manifest = json.loads(manifest_path.read_text())
           problem_ids = manifest["problem_ids"]
-          if len(problem_ids) != 30:
-              raise SystemExit(f"Expected 30 selected problems, found {len(problem_ids)}")
+          if len(problem_ids) != 10:
+              raise SystemExit(f"Expected 10 selected problems, found {len(problem_ids)}")
 
           for problem_id in problem_ids:
               problem = json.loads(Path(f"problems/{problem_id}.json").read_text())
@@ -176,7 +176,7 @@ jobs:
 
       - name: Upload successful and failed runs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fresh-experiment-results-${{ github.run_number }}
           path: |
