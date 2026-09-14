@@ -67,12 +67,12 @@ def run_inferential_analyses(descriptive_output: Path) -> None:
     analysis_root = descriptive_output.parent
     commands = (
         (
-            "paired t-tests",
+            "simple paired t-test across matching problems",
             [
                 sys.executable,
                 str(script_dir / "analyze_paired_t_tests.py"),
                 "--input",
-                str(descriptive_output / "run_condition_summary.csv"),
+                str(descriptive_output / "problem_condition_summary.csv"),
                 "--output",
                 str(analysis_root / "supplementary_t_tests"),
             ],
