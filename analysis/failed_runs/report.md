@@ -1,7 +1,7 @@
 # Empowerment study: failed-run analysis
 
-Failed runs recorded: **2**.
-Genuine technical failures excluded from performance calculations: **2**.
+Failed runs recorded: **0**.
+Genuine technical failures excluded from performance calculations: **0**.
 Unfinished tasks counted as Pass@1 failures in nontechnical failed runs: **0**.
 
 ## Nontechnical failed-run Pass@1 accounting

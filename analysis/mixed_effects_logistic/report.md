@@ -1,25 +1,25 @@
 # Mixed-effects logistic regression for Pass@1
 
-The model analyzed **600 problem attempts from 20 completed runs**. Pass@1 is coded 1 for pass and 0 for fail.
+The model analyzed **1700 problem attempts from 110 completed runs**. Pass@1 is coded 1 for pass and 0 for fail.
 
 ## Condition result
 
 | Result | Estimate |
 |---|---:|
-| Observed Normal Pass@1 | 73.7% |
-| Observed Empowered Pass@1 | 74.0% |
-| Model-adjusted Normal probability | 88.1% |
-| Model-adjusted Empowered probability | 88.1% |
-| Adjusted probability difference | -0.1% |
-| Empowered condition odds ratio | 0.994 |
-| 95% credible interval for odds ratio | 0.708 to 1.396 |
-| Posterior probability that the condition coefficient is positive | 48.7% |
+| Observed Normal Pass@1 | 74.2% |
+| Observed Empowered Pass@1 | 74.4% |
+| Model-adjusted Normal probability | 85.1% |
+| Model-adjusted Empowered probability | 85.6% |
+| Adjusted probability difference | +0.5% |
+| Empowered condition odds ratio | 1.049 |
+| 95% credible interval for odds ratio | 0.856 to 1.286 |
+| Posterior probability that the condition coefficient is positive | 67.9% |
 
 The odds ratio compares Empowered with Normal after adjustment. An odds ratio of 1 means no condition difference. Values above 1 indicate higher passing odds under Empowered prompting, and values below 1 indicate lower passing odds. Here, the 95% interval includes 1, so the data do not provide strong evidence of a condition effect in either direction.
 
 ## What was adjusted
 
-The fixed effects are condition, block period, AB/BA sequence, assistant model, simulated-participant model, and recorded task difficulty. Random intercepts allow every run and every problem to have its own baseline passing tendency. This prevents the model from treating all 600 rows as completely unrelated observations.
+The fixed effects are condition, block period, AB/BA sequence, assistant model, simulated-participant model, and recorded task difficulty. Random intercepts allow every run and every problem to have its own baseline passing tendency. This prevents the model from treating all 1700 rows as completely unrelated observations.
 
 ## Method and interpretation
 

@@ -1,19 +1,37 @@
 assistant_model,simulated_programmer_models,completed_runs,outcome,label,normal,empowered,difference_empowered_minus_normal,difference_ci95_low_run_cluster_bootstrap,difference_ci95_high_run_cluster_bootstrap
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,passed,Pass@1,0.7066666666666667,0.7333333333333333,0.026666666666666616,-0.053333333333333344,0.11333333333333329
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,helper_requests,Helper requests per problem,0.82,1.0666666666666667,0.2466666666666667,0.006666666666666599,0.5066666666666667
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,steps_used,Steps per problem,4.08,4.766666666666667,0.6866666666666665,-0.20000000000000018,1.5600000000000005
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,test_runs,Test runs per problem,1.64,1.8533333333333333,0.21333333333333337,-0.1266666666666667,0.5333333333333334
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,duration_seconds,Seconds per problem,60.43333333333333,65.68666666666667,5.253333333333337,-6.006666666666675,16.439999999999998
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,adapted_dpr_proxy,Adapted DPR proxy,0.6128577088435188,0.6227232862452811,0.009865577401762304,-0.06836271216190604,0.08619957148158364
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,response_length_characters,Characters per helper response,1186.4146341463415,829.26875,-357.1458841463416,-720.5635012769909,-20.60614758375948
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,selection_uncertainty,Model-estimated selection uncertainty (0-100),13.319672131147541,12.78125,-0.5384221311475414,-1.7382308553624473,0.7384701912260976
-deepseek/deepseek-chat-v3.1,deepseek/deepseek-chat-v3.1,10,learning_support,Model-estimated learning support (0-100),82.00819672131148,81.65625,-0.351946721311478,-2.942001180637547,2.389074813775224
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,passed,Pass@1,0.7666666666666667,0.7466666666666667,-0.020000000000000018,-0.15333333333333332,0.12
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,helper_requests,Helper requests per problem,1,0.94,-0.06000000000000005,-0.21333333333333326,0.09999999999999998
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,steps_used,Steps per problem,4.64,4,-0.6399999999999997,-1.3866666666666672,0.033333333333333215
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,test_runs,Test runs per problem,1.8333333333333333,1.5333333333333334,-0.2999999999999998,-0.6133333333333333,-0.020000000000000018
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,duration_seconds,Seconds per problem,60.34,60.42,0.0799999999999983,-19.266666666666666,19.6
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,adapted_dpr_proxy,Adapted DPR proxy,0.6741789509894205,0.6504913731868648,-0.023687577802555704,-0.16820430940568198,0.12208999021615963
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,response_length_characters,Characters per helper response,536.3533333333334,611.0212765957447,74.66794326241131,7.628647214854141,150.51759834368522
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,selection_uncertainty,Model-estimated selection uncertainty (0-100),13.2,14.042553191489361,0.8425531914893618,-0.7372235411720602,2.3281398335846326
-mistralai/mistral-small-3.2-24b-instruct,deepseek/deepseek-chat-v3.1,10,learning_support,Model-estimated learning support (0-100),79.8,79.36170212765957,-0.43829787234042783,-1.0069444444444429,0.11131303952748794
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,passed,Pass@1,0.74,0.74,0.0,-0.08965517241379317,0.08400000000000007
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,helper_requests,Helper requests per problem,0.7,0.88,0.18000000000000005,-0.050000000000000044,0.40476190476190477
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,steps_used,Steps per problem,3.712,4.228,0.5159999999999996,-0.23684210526315752,1.242307692307692
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,test_runs,Test runs per problem,1.552,1.716,0.16399999999999992,-0.1428571428571428,0.46799999999999997
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,duration_seconds,Seconds per problem,86.948,93.42,6.472000000000008,-33.227272727272734,45.44000000000001
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,adapted_dpr_proxy,Adapted DPR proxy,0.6679277407051386,0.6553902790201527,-0.012537461684985929,-0.09828230453854403,0.06638595128342051
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,response_length_characters,Characters per helper response,1062.857142857143,819.0454545454545,-243.81168831168839,-524.4300520542853,36.75449243379569
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,selection_uncertainty,Model-estimated selection uncertainty (0-100),13.045977011494253,12.545454545454545,-0.5005224660397083,-1.469273915187376,0.5469841131284916
+deepseek/deepseek-chat-v3.1,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,learning_support,Model-estimated learning support (0-100),82.06896551724138,80.97727272727273,-1.091692789968647,-3.5004009623095556,1.2568033381712524
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,passed,Pass@1,0.752,0.716,-0.03600000000000003,-0.13181818181818183,0.05555555555555558
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,helper_requests,Helper requests per problem,0.8,0.728,-0.07200000000000006,-0.256,0.10357142857142854
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,steps_used,Steps per problem,3.816,3.828,0.01200000000000001,-0.7809523809523808,0.8217391304347821
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,test_runs,Test runs per problem,1.548,1.58,0.03200000000000003,-0.3076923076923077,0.3772727272727272
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,duration_seconds,Seconds per problem,88.088,103.288,15.200000000000003,-35.94516129032259,72.07391304347829
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,adapted_dpr_proxy,Adapted DPR proxy,0.683798055698509,0.6469472601403328,-0.036850795558176275,-0.12434529202142441,0.047070946360158405
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,response_length_characters,Characters per helper response,721.445,730.4505494505495,9.005549450549438,-76.25175259292905,100.83215163215164
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,selection_uncertainty,Model-estimated selection uncertainty (0-100),2.849740932642487,3.5,0.650259067357513,-0.6183753760703539,1.8700654184525152
+google/gemma-4-31b-it,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,learning_support,Model-estimated learning support (0-100),83.00518134715026,85.47222222222223,2.467040875071973,1.0861922657291814,3.566605746776318
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,passed,Pass@1,0.74,0.756,0.016000000000000014,-0.08387096774193548,0.11785714285714277
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,helper_requests,Helper requests per problem,0.792,0.728,-0.06400000000000006,-0.21851851851851845,0.0892857142857143
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,steps_used,Steps per problem,3.94,3.464,-0.476,-1.0307692307692302,0.06499999999999995
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,test_runs,Test runs per problem,1.584,1.372,-0.21199999999999997,-0.44062500000000004,0.007692307692307665
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,duration_seconds,Seconds per problem,91.36,86.272,-5.087999999999994,-36.56818181818183,23.447999999999993
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,adapted_dpr_proxy,Adapted DPR proxy,0.6659920163497405,0.6772069345049984,0.01121491815525788,-0.08997408194097423,0.11573999491391473
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,response_length_characters,Characters per helper response,549.6212121212121,614.8571428571429,65.23593073593076,8.381167512690354,126.10491725768327
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,selection_uncertainty,Model-estimated selection uncertainty (0-100),13.131313131313131,14.065934065934066,0.9346209346209342,-0.3957904369709446,2.1652828230409966
+mistralai/mistral-small-3.2-24b-instruct,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",30,learning_support,Model-estimated learning support (0-100),79.77272727272727,79.50549450549451,-0.26723276723275546,-0.7290062505661723,0.2173454760097826
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,passed,Pass@1,0.73,0.79,0.06000000000000005,-0.09000000000000008,0.20999999999999996
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,helper_requests,Helper requests per problem,0.3,0.29,-0.010000000000000009,-0.22,0.21
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,steps_used,Steps per problem,2.19,2.16,-0.029999999999999805,-0.52,0.4500000000000002
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,test_runs,Test runs per problem,0.99,1,0.010000000000000009,-0.19999999999999996,0.21000000000000008
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,duration_seconds,Seconds per problem,79.69,112.66,32.97,-25.42,120.72000000000001
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,adapted_dpr_proxy,Adapted DPR proxy,0.6823484810018878,0.7483666161729675,0.06601813517107968,-0.08298777867332174,0.20890886238802808
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,response_length_characters,Characters per helper response,175.26666666666668,242.58620689655172,67.31954022988504,-81.71531100478467,218.9861111111111
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,selection_uncertainty,Model-estimated selection uncertainty (0-100),7.142857142857143,7.758620689655173,0.6157635467980294,-3.2540760869565215,4.824999999999999
+qwen/qwen3-32b,"deepseek/deepseek-chat-v3.1, qwen/qwen3-32b",20,learning_support,Model-estimated learning support (0-100),92.14285714285714,93.10344827586206,0.9605911330049253,-2.949561403508781,5.394021739130437

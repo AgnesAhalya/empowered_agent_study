@@ -1,9 +1,7 @@
 {
-  "failed_run_count": 2,
-  "classification_counts": {
-    "technical_failure": 2
-  },
-  "technical_runs_excluded_from_performance": 2,
+  "failed_run_count": 0,
+  "classification_counts": {},
+  "technical_runs_excluded_from_performance": 0,
   "nontechnical_failure_problem_outcomes": 0,
   "nontechnical_failure_passed": 0,
   "nontechnical_failure_failed": 0,

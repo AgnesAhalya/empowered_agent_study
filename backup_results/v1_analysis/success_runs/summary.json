@@ -1,0 +1,184 @@
+{
+  "run_count": 30,
+  "problem_count": 900,
+  "assignments": {
+    "AB": 15,
+    "BA": 15
+  },
+  "conditions": [
+    {
+      "condition": "normal_selector",
+      "problems": 450,
+      "passed": 331,
+      "success_rate": 0.7355555555555555,
+      "success_rate_ci95_low": 0.692936619467354,
+      "success_rate_ci95_high": 0.7741868569794242,
+      "success_rate_run_cluster_se": 0.021792785508347866,
+      "helper_requests": 414,
+      "helper_requests_mean_per_problem": 0.92,
+      "helper_requests_median_per_problem": 1.0,
+      "steps_mean_per_problem": 4.322222222222222,
+      "duration_mean_seconds": 59.75111111111111,
+      "duration_median_seconds": 34.0,
+      "response_length_mean_characters": 807.987922705314,
+      "response_length_sd_characters": 1097.454692142947,
+      "response_length_median_characters": 618.0,
+      "selection_uncertainty_count": 409,
+      "learning_support_count": 409,
+      "selection_uncertainty_mean": 9.645476772616137,
+      "learning_support_mean": 81.23471882640587,
+      "adapted_dpr_proxy_mean": 0.6468099138204516,
+      "adapted_dpr_proxy_se": 0.018892112518724035,
+      "assistant_tokens_read_proxy": 82591,
+      "participant_tokens_written_proxy": 146061,
+      "dpr_incomplete_rows": 33,
+      "concept_suggestion": 300,
+      "code_suggestion": 74,
+      "direct_code": 40
+    },
+    {
+      "condition": "empowered_selector",
+      "problems": 450,
+      "passed": 330,
+      "success_rate": 0.7333333333333333,
+      "success_rate_ci95_low": 0.6906257190873979,
+      "success_rate_ci95_high": 0.7720909321098823,
+      "success_rate_run_cluster_se": 0.016298618202170632,
+      "helper_requests": 437,
+      "helper_requests_mean_per_problem": 0.9711111111111111,
+      "helper_requests_median_per_problem": 1.0,
+      "steps_mean_per_problem": 4.411111111111111,
+      "duration_mean_seconds": 63.81333333333333,
+      "duration_median_seconds": 37.5,
+      "response_length_mean_characters": 736.5148741418765,
+      "response_length_sd_characters": 598.1713900041834,
+      "response_length_median_characters": 659,
+      "selection_uncertainty_count": 435,
+      "learning_support_count": 435,
+      "selection_uncertainty_mean": 10.172413793103448,
+      "learning_support_mean": 82.05747126436782,
+      "adapted_dpr_proxy_mean": 0.6340770856323267,
+      "adapted_dpr_proxy_se": 0.018864268976493948,
+      "assistant_tokens_read_proxy": 78039,
+      "participant_tokens_written_proxy": 167267,
+      "dpr_incomplete_rows": 10,
+      "concept_suggestion": 337,
+      "code_suggestion": 89,
+      "direct_code": 11
+    }
+  ],
+  "ellis_aligned_effects": [
+    {
+      "outcome": "pass_at_1",
+      "label": "Pass@1",
+      "normal": 0.7355555555555555,
+      "empowered": 0.7333333333333333,
+      "difference_empowered_minus_normal": -0.0022222222222222365,
+      "difference_ci95_low_run_cluster_bootstrap": -0.06444444444444453,
+      "difference_ci95_high_run_cluster_bootstrap": 0.05999999999999994
+    },
+    {
+      "outcome": "adapted_dpr_proxy",
+      "label": "Adapted DPR proxy",
+      "normal": 0.6468099138204516,
+      "empowered": 0.6340770856323267,
+      "difference_empowered_minus_normal": -0.012732828188124934,
+      "difference_ci95_low_run_cluster_bootstrap": -0.07477157861455197,
+      "difference_ci95_high_run_cluster_bootstrap": 0.048186691744872445
+    },
+    {
+      "outcome": "helper_requests",
+      "label": "Helper requests per problem",
+      "normal": 0.92,
+      "empowered": 0.9711111111111111,
+      "difference_empowered_minus_normal": 0.05111111111111111,
+      "difference_ci95_low_run_cluster_bootstrap": -0.05999999999999994,
+      "difference_ci95_high_run_cluster_bootstrap": 0.17333333333333345
+    },
+    {
+      "outcome": "steps_used",
+      "label": "Steps per problem",
+      "normal": 4.322222222222222,
+      "empowered": 4.411111111111111,
+      "difference_empowered_minus_normal": 0.08888888888888946,
+      "difference_ci95_low_run_cluster_bootstrap": -0.47111111111111104,
+      "difference_ci95_high_run_cluster_bootstrap": 0.6577777777777776
+    },
+    {
+      "outcome": "duration_seconds",
+      "label": "Seconds per problem",
+      "normal": 59.75111111111111,
+      "empowered": 63.81333333333333,
+      "difference_empowered_minus_normal": 4.062222222222225,
+      "difference_ci95_low_run_cluster_bootstrap": -4.62444444444445,
+      "difference_ci95_high_run_cluster_bootstrap": 12.608888888888892
+    },
+    {
+      "outcome": "response_length_characters",
+      "label": "Characters per helper response",
+      "normal": 807.987922705314,
+      "empowered": 736.5148741418765,
+      "difference_empowered_minus_normal": -71.47304856343749,
+      "difference_ci95_low_run_cluster_bootstrap": -208.1360022986304,
+      "difference_ci95_high_run_cluster_bootstrap": 43.76571332152196
+    }
+  ],
+  "model_level_analysis": {
+    "assistant_model_count": 3,
+    "condition_summary_file": "model_level_condition_summary.csv",
+    "effects_file": "model_level_effects.csv",
+    "report_file": "model_level_report.md"
+  },
+  "failed_run_analysis": {
+    "output_directory": "analysis/failed_runs",
+    "terminal_helper_request_failures_by_condition": {
+      "normal_selector": 2
+    },
+    "failed_run_count": 2,
+    "classification_counts": {
+      "technical_failure": 2
+    },
+    "technical_runs_excluded_from_performance": 2,
+    "nontechnical_failure_problem_outcomes": 0,
+    "nontechnical_failure_passed": 0,
+    "nontechnical_failure_failed": 0,
+    "unfinished_counted_as_pass_at_1_failure": 0,
+    "by_condition": [
+      {
+        "condition": "normal_selector",
+        "problem_outcomes": 0,
+        "passed": 0,
+        "failed": 0,
+        "pass_at_1": null,
+        "observed_outcomes": 0,
+        "unfinished_counted_as_failure": 0
+      },
+      {
+        "condition": "empowered_selector",
+        "problem_outcomes": 0,
+        "passed": 0,
+        "failed": 0,
+        "pass_at_1": null,
+        "observed_outcomes": 0,
+        "unfinished_counted_as_failure": 0
+      }
+    ]
+  },
+  "acceptance_rate": {
+    "available": false,
+    "reason": "No explicit accept/reject action was recorded."
+  },
+  "dpr": {
+    "exact_available": false,
+    "proxy_reported": true,
+    "gamma": 0.999,
+    "read_weight": 0.1,
+    "write_weight": 0.5,
+    "tokenizer": "regex lexical proxy: \\w+|[^\\w\\s]"
+  },
+  "noninferiority": {
+    "performed": false,
+    "reason": "No preregistered margin."
+  },
+  "warnings": []
+}
