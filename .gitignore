@@ -9,7 +9,7 @@
 
 logs/
 submissions/
-selenium_runs/
+# selenium_runs/
 *.csv
 !analysis/success_runs/model_level_condition_summary.csv
 !analysis/success_runs/model_level_effects.csv
